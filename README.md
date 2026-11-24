@@ -1,0 +1,72 @@
+# Island (web)
+
+A personal Dynamic Island–style hub that runs in the browser. It's free to host on Vercel.
+
+## Widgets
+- **Clock:** local time plus world clocks.
+- **Now Playing:** picks up whatever is playing in YouTube, YouTube Music, Spotify (web player) or SoundCloud tabs, with no clicks needed. It shows artwork and progress, has play/pause, previous, next and seek, and a button to jump to that tab. If several tabs are playing, it follows the newest one, or you can pick one. Needs the free extension below.
+- **Focus Timer:** focus and break cycles, presets or a custom length, a chime, and alerts even when you're in another tab. It keeps running if you reload the page.
+- **Notes:** a scratchpad that saves itself.
+- **Clipboard:** history with search and pins. Click an item to copy it again.
+- **Inbox:** alerts from the timer, battery and network.
+- **Device:** battery, network, hardware, and how long the page has been open.
+
+## Expanded view: three layouts
+Choose one in **Settings → Expanded view**, or with the layout button in the island's header:
+- **Tabs:** one widget at a time, chosen with the icons.
+- **Scroll:** every widget in one feed you scroll down.
+- **Carousel:** one widget per slide. Swipe, use the mouse wheel or ← → keys, or click the dots.
+
+## Music extension (Island Media Bridge, free)
+A website isn't allowed to see your other tabs, so a tiny extension in `extension/` passes along what's playing.
+
+1. In Chrome or Edge, open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the `extension` folder.
+3. Reload the Island page.
+
+The extension only runs on YouTube, YouTube Music, open.spotify.com and soundcloud.com. It only sends the title, artist, artwork, play state and position, and only to Island pages on `localhost` / `127.0.0.1`.
+
+**After deploying to Vercel:** add your exact address (for example `https://your-island.vercel.app/*`) to `host_permissions` and to the `island-bridge.js` entry under `content_scripts` in `extension/manifest.json`. Then click the reload icon on the extension. Don't use a wildcard like `*.vercel.app`, because that would share your now-playing info with every Vercel site.
+
+**Spotify desktop app:** it isn't visible to the extension, so play in open.spotify.com instead. Since February 2026, Spotify's own API needs a Premium account, so this setup doesn't use it.
+
+## Pop-out and install
+- **Pop out** (Chrome / Edge): the island moves into a small window that stays on top of all your apps.
+- **Install as an app:** appears at the bottom of the page in Chrome / Edge. Island then gets its own window and icon, and opens offline.
+
+## Shortcuts
+**Ctrl+K** opens and closes the island, and **Esc** closes it.
+
+## Your data
+Everything is saved in your browser's localStorage, so nothing is sent anywhere. Each browser or device keeps its own copy.
+
+## Run locally
+
+```powershell
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173.
+
+## Put it on Vercel (free Hobby plan)
+
+**Option A: from your computer**
+
+```powershell
+npx vercel
+npx vercel --prod
+```
+
+The first command asks you to log in and set up the project; accept the defaults, since Vite is detected automatically. The second publishes the live version.
+
+**Option B: from GitHub**
+
+Push this folder to a GitHub repository. In vercel.com, choose **Add New → Project** and import the repo, with **Root Directory** set to `web`. After that, every push deploys automatically.
+
+## What a browser can't do
+Websites can't read other apps, so these parts of the Windows version aren't possible here:
+- Music from desktop apps (browser tabs work through the extension)
+- The per-app volume mixer
+- Windows notifications
+- Hiding over full-screen games
