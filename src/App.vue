@@ -4,11 +4,13 @@ import Island from './components/Island.vue'
 import Icon from './components/Icon.vue'
 import { setTickWindow } from './lib/ticker'
 import { watchWindow } from './stores/clipboard'
+import { desktop } from './lib/desktop'
 
 const stage = ref(null)
 const island = ref(null)
 const inPip = ref(false)
-const pipSupported = 'documentPictureInPicture' in window
+// The desktop app is already always on top, so no pop-out there.
+const pipSupported = !desktop && 'documentPictureInPicture' in window
 const installPrompt = ref(null)
 let pipWindow = null
 
@@ -80,7 +82,7 @@ function popIn() {
       <button type="button" class="page-btn" @click="popIn">Bring it back here</button>
     </div>
 
-    <footer class="hint">
+    <footer v-if="!desktop" class="hint">
       <p>
         Click the island to open it<span v-if="pipSupported">. Use <Icon name="popout" :size="13" /> to keep it on top of other apps</span>.
         <kbd>Ctrl</kbd>+<kbd>K</kbd> opens it, <kbd>Esc</kbd> closes it.

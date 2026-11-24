@@ -1,0 +1,14 @@
+{
+  "name": "island-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Island as a see-through, always-on-top overlay on your Windows desktop.",
+  "main": "main.js",
+  "scripts": {
+    "start": "npm --prefix .. run build && electron .",
+    "open": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.4.1"
+  }
+}

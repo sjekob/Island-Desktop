@@ -1199,6 +1199,27 @@ code {
   background: #fff;
 }
 
+/* ---------- Desktop app: just the island, floating on a see-through window ---------- */
+
+html.desktop,
+html.desktop body {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+html.desktop .page {
+  min-height: 0;
+  padding: 6px 0 0;
+}
+
+html.desktop .stage {
+  min-height: 0;
+}
+
+html.desktop .island {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
 /* ---------- Small screens ---------- */
 
 @media (max-width: 460px) {

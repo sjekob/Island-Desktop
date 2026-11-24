@@ -46,7 +46,7 @@ function followPlaying() {
 <template>
   <div class="music">
     <!-- Extension not installed -->
-    <div v-if="!media.extension" class="music-setup">
+    <div v-if="!media.extension && !media.system" class="music-setup">
       <span class="setup-icon"><Icon name="puzzle" :size="22" /></span>
       <strong>Connect your music</strong>
       <p class="muted small">
@@ -64,7 +64,13 @@ function followPlaying() {
     <div v-else-if="!s" class="music-setup">
       <span class="setup-icon"><Icon name="music" :size="22" /></span>
       <strong>Nothing playing</strong>
-      <p class="muted small">Play something on YouTube, YouTube Music, Spotify Web or SoundCloud and it appears here.</p>
+      <p class="muted small">
+        {{
+          media.system
+            ? 'Play something in Spotify, YouTube or any app and it appears here.'
+            : 'Play something on YouTube, YouTube Music, Spotify Web or SoundCloud and it appears here.'
+        }}
+      </p>
     </div>
 
     <!-- Player -->
@@ -119,6 +125,7 @@ function followPlaying() {
               <Icon name="next" :size="18" />
             </button>
             <button
+              v-if="s.kind !== 'system'"
               type="button"
               class="icon-btn sm open-tab"
               aria-label="Go to this tab"

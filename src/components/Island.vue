@@ -9,6 +9,7 @@ import { timer, isActive } from '../stores/timer'
 import { currentSource } from '../stores/media'
 import { useNow, formatTime, formatDate, formatDuration } from '../lib/time'
 import { load, save } from '../lib/storage'
+import { desktop } from '../lib/desktop'
 
 const props = defineProps({
   pip: { type: Boolean, default: false },
@@ -101,6 +102,7 @@ function collapse() {
   if (props.pip) return
   state.value = 'collapsed'
   showSettings.value = false
+  desktop?.collapsed() // give the keyboard back to the app you were using
 }
 
 function select(id) {
@@ -205,11 +207,13 @@ let hoverTimer = null
 
 function onEnter() {
   hovering = true
+  desktop?.setMouseOver(true) // the island catches clicks only while the pointer is on it
   if (settings.hoverExpand && state.value === 'collapsed') hoverTimer = setTimeout(() => expand(), 300)
 }
 
 function onLeave() {
   hovering = false
+  desktop?.setMouseOver(false)
   clearTimeout(hoverTimer)
   if (state.value === 'peek') peekTimer = setTimeout(() => (state.value = 'collapsed'), 1500)
 }
@@ -229,6 +233,13 @@ function onKey(e) {
 onMounted(() => {
   document.addEventListener('pointerdown', onPointerDown)
   document.addEventListener('keydown', onKey)
+  if (desktop) {
+    // Clicking any other app closes the island; Ctrl+Alt+Space or the tray icon toggles it.
+    desktop.onBlur(() => {
+      if (state.value === 'expanded') collapse()
+    })
+    desktop.onToggle(() => (state.value === 'expanded' ? collapse() : expand()))
+  }
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown)

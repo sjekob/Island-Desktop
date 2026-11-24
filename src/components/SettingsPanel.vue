@@ -80,7 +80,8 @@ function eraseEverything() {
     <section>
       <h3>Music</h3>
       <p class="muted small">
-        <template v-if="media.extension">Island Media Bridge is connected.</template>
+        <template v-if="media.system">Music comes straight from Windows: Spotify, YouTube in any browser, Media Player and more.</template>
+        <template v-else-if="media.extension">Island Media Bridge is connected.</template>
         <template v-else>
           Install the Island Media Bridge extension (folder <code>island\web\extension</code>, “Load unpacked” in
           chrome://extensions) to detect YouTube and Spotify Web.
