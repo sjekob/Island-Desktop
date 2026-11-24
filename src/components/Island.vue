@@ -55,13 +55,15 @@ const pill = computed(() => {
   }
   const music = currentSource.value
   if (music?.playing) {
+    // Song on the left, little "playing" bars and the clock on the right; artist is in the expanded view.
     return {
       art: music.art,
       icon: 'music',
       text: music.title || music.siteLabel,
-      right: music.artist || music.siteLabel,
+      right: formatTime(date, { h24: settings.use24h }),
+      bars: true,
       bright: false,
-      width: 320,
+      width: 300,
     }
   }
   const unread = inbox.unread > 0
@@ -273,7 +275,8 @@ defineExpose({ expand, collapse })
       <img v-if="pill.art" class="pill-art" :src="pill.art" alt="" />
       <span v-else-if="pill.icon" class="pill-icon"><Icon :name="pill.icon" :size="15" /></span>
       <span class="pill-text">{{ pill.text }}</span>
-      <span class="pill-right" :class="{ bright: pill.bright }">{{ pill.right }}</span>
+      <span v-if="pill.bars" class="eq" aria-hidden="true"><i /><i /><i /></span>
+      <span class="pill-right" :class="{ bright: pill.bright, 'with-bars': pill.bars }">{{ pill.right }}</span>
     </button>
 
     <!-- Peek -->
