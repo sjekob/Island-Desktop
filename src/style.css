@@ -87,6 +87,95 @@ p {
   color: var(--page-muted);
 }
 
+/* Download for Windows */
+.download {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin: 8px auto 32px;
+  text-align: center;
+}
+
+.download-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.download-lead {
+  color: var(--page-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: var(--page-text);
+  color: var(--page);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.download-btn:hover {
+  opacity: 0.88;
+}
+
+.download-btn:active {
+  transform: scale(0.98);
+}
+
+.download-btn:focus-visible {
+  outline: 2px solid var(--page-text);
+  outline-offset: 3px;
+}
+
+.download-meta {
+  font-size: 12px;
+  color: var(--page-muted);
+}
+
+.download-steps {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  color: var(--page-muted);
+}
+
+.download-steps summary {
+  cursor: pointer;
+  text-align: center;
+  color: var(--page-text);
+  font-size: 13px;
+}
+
+.download-steps summary:focus-visible {
+  outline: 2px solid var(--page-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.download-steps ol {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.download-steps b {
+  color: var(--page-text);
+  font-weight: 600;
+}
+
 .hint {
   margin-top: auto;
   display: grid;
@@ -1267,6 +1356,22 @@ html.desktop .stage {
 
 html.desktop .island {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* Windows host (PowerShell + WebView2): the window itself is cut to the island's shape,
+   so drop the border/shadow and use the same 300 ms ease-out the host animates with. */
+html.desktop.webview,
+html.desktop.webview body {
+  background: #000 !important;
+}
+
+html.desktop.webview .island {
+  border: 0;
+  box-shadow: none;
+  transition:
+    width 0.3s cubic-bezier(0.33, 1, 0.68, 1),
+    height 0.3s cubic-bezier(0.33, 1, 0.68, 1),
+    border-radius 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 /* ---------- Small screens ---------- */

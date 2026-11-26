@@ -82,6 +82,9 @@ const size = computed(() => {
   return { w: pill.value.width, h: 38 }
 })
 
+// The Windows host cuts its window to this size, so tell it whenever the island grows or shrinks.
+watch(size, ({ w, h }) => desktop?.setSize?.(w, h), { immediate: true })
+
 const boxStyle = computed(() => {
   if (props.pip) return {}
   const { w, h } = size.value

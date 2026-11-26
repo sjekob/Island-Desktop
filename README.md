@@ -30,6 +30,16 @@ The extension only runs on YouTube, YouTube Music, open.spotify.com and soundclo
 
 **Spotify desktop app:** it isn't visible to the extension, so play in open.spotify.com instead. Since February 2026, Spotify's own API needs a Premium account, so this setup doesn't use it.
 
+## Desktop island (Windows)
+The see-through overlay at the top of your screen lives in `desktop/host/island-host.ps1`. It's built only from parts Microsoft signs (Windows PowerShell, Windows Forms and the Edge WebView2 runtime plus its three DLLs in `desktop/host/webview2`), so Smart App Control allows it.
+
+- It shows the same island page, from `dist/`. After changing the page, run `npm run build` and choose **Reload island** in the tray.
+- Music comes from any app through Windows (`desktop/media-watch.ps1`), and the clipboard history records everything you copy.
+- Tray menu: Open, Hide, Start with Windows, Add desktop shortcut, Reload, Quit.
+- To recreate the shortcuts, run `desktop\make-shortcuts.ps1`; add `-Startup` to also start Island when you sign in.
+- If something goes wrong, the log is at `%LOCALAPPDATA%\Island\host.log`.
+- `desktop/main.js` is the older Electron version. Smart App Control blocks Electron's unsigned engine, so it only works if Smart App Control is off.
+
 ## Pop-out and install
 - **Pop out** (Chrome / Edge): the island moves into a small window that stays on top of all your apps.
 - **Install as an app:** appears at the bottom of the page in Chrome / Edge. Island then gets its own window and icon, and opens offline.

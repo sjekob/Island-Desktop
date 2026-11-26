@@ -8,6 +8,7 @@ import { desktop } from './lib/desktop'
 
 if (desktop) {
   document.documentElement.classList.add('desktop')
+  if (desktop.host === 'webview2') document.documentElement.classList.add('webview')
   // The desktop app sees everything you copy, in any app.
   desktop.onClip((text) => addClip(text))
 }

@@ -209,23 +209,36 @@ function writeIcoFile() {
   return file
 }
 
-const loginOptions = () => ({ path: process.execPath, args: [app.getAppPath()] })
-const startsWithWindows = () => app.getLoginItemSettings(loginOptions()).openAtLogin
+// "Start with Windows" = an Island shortcut in your Startup folder (easy to see and remove yourself).
+const startupLink = () =>
+  path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Island.lnk')
+const startsWithWindows = () => fs.existsSync(startupLink())
+
+function shortcutOptions() {
+  const ico = path.join(__dirname, 'island.ico')
+  return {
+    target: process.execPath,
+    args: `"${app.getAppPath()}"`,
+    cwd: app.getAppPath(),
+    description: 'Island',
+    icon: fs.existsSync(ico) ? ico : writeIcoFile(),
+    iconIndex: 0,
+    appUserModelId: 'island.desktop',
+  }
+}
 
 function setStartWithWindows(on) {
-  app.setLoginItemSettings({ ...loginOptions(), openAtLogin: on })
+  try {
+    if (on) shell.writeShortcutLink(startupLink(), shortcutOptions())
+    else if (startsWithWindows()) fs.unlinkSync(startupLink())
+  } catch (error) {
+    dialog.showErrorBox('Island', `Couldn't change "Start with Windows": ${error.message}`)
+  }
 }
 
 function createDesktopShortcut() {
   const target = path.join(app.getPath('desktop'), 'Island.lnk')
-  const ok = shell.writeShortcutLink(target, {
-    target: process.execPath,
-    args: `"${app.getAppPath()}"`,
-    description: 'Island',
-    icon: writeIcoFile(),
-    iconIndex: 0,
-    appUserModelId: 'island.desktop',
-  })
+  const ok = shell.writeShortcutLink(target, shortcutOptions())
   dialog.showMessageBox({
     type: ok ? 'info' : 'error',
     message: ok ? 'Island shortcut added to your desktop.' : "Couldn't create the desktop shortcut.",

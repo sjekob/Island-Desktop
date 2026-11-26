@@ -82,6 +82,30 @@ function popIn() {
       <button type="button" class="page-btn" @click="popIn">Bring it back here</button>
     </div>
 
+    <section v-if="!desktop && !inPip" class="download" aria-labelledby="download-title">
+      <h1 id="download-title" class="download-title">Island for Windows</h1>
+      <p class="download-lead">
+        Keep the island floating at the top of your desktop, over every app, with your music, timer, notes and clipboard
+        one click away.
+      </p>
+      <a class="download-btn" href="/downloads/Island-Windows.zip" download="Island-Windows.zip">
+        <Icon name="windows" :size="16" /> Download for Windows
+      </a>
+      <p class="download-meta">Free · Windows 10 and 11 · 0.3 MB · no account</p>
+      <details class="download-steps">
+        <summary>How to install</summary>
+        <ol>
+          <li>Right-click the zip, choose <b>Properties</b>, tick <b>Unblock</b> if you see it, then <b>OK</b>.</li>
+          <li>Right-click the zip and choose <b>Extract All</b>.</li>
+          <li>
+            In the <b>Island</b> folder, double-click <b>Install Island.cmd</b>. If Windows says it protected your PC,
+            choose <b>More info</b>, then <b>Run anyway</b>.
+          </li>
+          <li>Island appears at the top of your screen. To remove it later, use <b>Uninstall Island</b> in the Start menu.</li>
+        </ol>
+      </details>
+    </section>
+
     <footer v-if="!desktop" class="hint">
       <p>
         Click the island to open it<span v-if="pipSupported">. Use <Icon name="popout" :size="13" /> to keep it on top of other apps</span>.
