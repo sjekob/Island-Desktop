@@ -1,6 +1,8 @@
 # Installs Island (desktop overlay) for the current Windows user. No admin rights needed.
 # Copies the app to %LOCALAPPDATA%\Programs\Island, adds Desktop + Start menu shortcuts,
 # optionally starts it when you sign in, then opens it.
+# -Startup yes|no answers the "start when you sign in" question without asking.
+param([ValidateSet('ask', 'yes', 'no')][string]$Startup = 'ask')
 $ErrorActionPreference = 'Stop'
 $source = $PSScriptRoot
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Island'
@@ -62,13 +64,17 @@ $uninstall.Save()
 Say '  Added Island to your desktop and Start menu.' 'Green'
 
 # 5. Start with Windows?
-$answer = Read-Host '  Start Island automatically when you sign in? (Y/n)'
-$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Island.lnk'
+$answer = switch ($Startup) {
+    'yes' { 'y' }
+    'no' { 'n' }
+    default { Read-Host '  Start Island automatically when you sign in? (Y/n)' }
+}
+$startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Island.lnk'
 if ($answer -notmatch '^(n|no)$') {
-    New-Shortcut $startup
+    New-Shortcut $startupLink
     Say '  Island will start when you sign in. (Turn it off any time from its tray icon.)' 'Green'
 }
-elseif (Test-Path $startup) { Remove-Item $startup }
+elseif (Test-Path $startupLink) { Remove-Item $startupLink }
 
 # 6. Open it
 Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Island.lnk')

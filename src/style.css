@@ -138,9 +138,54 @@ p {
   outline-offset: 3px;
 }
 
+.download-btn {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.install-cmd {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--page-text);
+  background: color-mix(in srgb, var(--page-muted) 16%, transparent);
+  user-select: all;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--page-muted);
+  transition: color 0.2s ease;
+}
+
+.install-steps.highlight {
+  color: var(--page-text);
+}
+
+.install-steps b {
+  color: var(--page-text);
+  font-weight: 600;
+}
+
 .download-meta {
   font-size: 12px;
   color: var(--page-muted);
+}
+
+.download-meta a {
+  color: var(--page-text);
+  text-underline-offset: 2px;
 }
 
 .download-steps {

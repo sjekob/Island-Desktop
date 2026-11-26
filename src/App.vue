@@ -22,6 +22,25 @@ onMounted(() => {
   window.addEventListener('appinstalled', () => (installPrompt.value = null))
 })
 
+// One-line installer: browsers never run downloads by themselves, so we copy a command the user pastes into PowerShell.
+const site = location.protocol === 'https:' ? location.origin : 'https://sjekob-island.vercel.app'
+const installCommand = `irm ${site}/install.ps1 | iex`
+const copied = ref(false)
+let copiedTimer = null
+
+async function copyInstall() {
+  try {
+    await navigator.clipboard.writeText(installCommand)
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copied.value = false), 6000)
+  } catch {
+    // Clipboard blocked: select the command so Ctrl+C works.
+    const code = document.querySelector('.install-cmd')
+    if (code) window.getSelection()?.selectAllChildren(code)
+  }
+}
+
 async function install() {
   if (!installPrompt.value) return
   installPrompt.value.prompt()
@@ -88,12 +107,20 @@ function popIn() {
         Keep the island floating at the top of your desktop, over every app, with your music, timer, notes and clipboard
         one click away.
       </p>
-      <a class="download-btn" href="/downloads/Island-Windows.zip" download="Island-Windows.zip">
-        <Icon name="windows" :size="16" /> Download for Windows
-      </a>
-      <p class="download-meta">Free · Windows 10 and 11 · 0.3 MB · no account</p>
+      <button type="button" class="download-btn" @click="copyInstall">
+        <Icon name="windows" :size="16" /> {{ copied ? 'Copied! Now paste it in PowerShell' : 'Install for Windows' }}
+      </button>
+      <code class="install-cmd" aria-label="Install command">{{ installCommand }}</code>
+      <ol class="install-steps" :class="{ highlight: copied }">
+        <li>Press the <b>Windows key</b>, type <b>PowerShell</b> and press <b>Enter</b>.</li>
+        <li>Press <b>Ctrl + V</b>, then <b>Enter</b>. Island downloads, installs and opens by itself.</li>
+      </ol>
+      <p class="download-meta">
+        Free · Windows 10 and 11 · no admin, no account ·
+        <a href="/downloads/Island-Windows.zip" download="Island-Windows.zip">download the zip instead</a>
+      </p>
       <details class="download-steps">
-        <summary>How to install</summary>
+        <summary>Installing from the zip</summary>
         <ol>
           <li>Right-click the zip, choose <b>Properties</b>, tick <b>Unblock</b> if you see it, then <b>OK</b>.</li>
           <li>Right-click the zip and choose <b>Extract All</b>.</li>
