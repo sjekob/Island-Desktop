@@ -7,16 +7,33 @@ A personal Dynamic Island–style hub that runs in the browser. It's free to hos
 - **Now Playing:** picks up whatever is playing in YouTube, YouTube Music, Spotify (web player) or SoundCloud tabs, with no clicks needed. It shows artwork and progress, has play/pause, previous, next and seek, and a button to jump to that tab. If several tabs are playing, it follows the newest one, or you can pick one. Needs the free extension below.
 - **Focus Timer:** focus and break cycles, presets or a custom length, a chime, and alerts even when you're in another tab. It keeps running if you reload the page.
 - **Volume Mixer:** in the Windows app, the speakers ("Home") and every app that plays sound, such as Google Chrome. On the website, YouTube, YouTube Music and SoundCloud volume through the extension.
-- **AI Tokens** (Windows app): tokens used today, in the last 5 hours and over 7 days, read from the logs Claude Code, Codex CLI and Gemini CLI keep on your PC. Today's count can also show in the pill.
-- **AI side bar** (Windows app): a black tab on the right edge of the screen with a ring and percentage for each AI tool. The percentage is today's tokens against a daily budget you set, or against your busiest day this week; it isn't your plan's limit. Click a ring for details. Hide it with its arrow button or **Ctrl+Alt+A**, or turn it off in Settings or the tray menu.
+- **AI Tokens** (Windows app): tokens used today, in the last 5 hours and over 7 days, read from the logs Claude Code, Google Antigravity, Codex CLI and Gemini CLI keep on your PC, split by model and, where the log names it, project folder (Antigravity's doesn't). Today's count can also show in the pill.
+- **AI side bar** (Windows app): a small tab on the edge of the screen, drawn in the island's theme, with a ring and percentage for each AI tool you've used. Drag it up, down or to the left edge. Click a ring for that tool's numbers. Hide it with its arrow button or **Ctrl+Alt+A**, or turn it off in Settings or the tray menu.
 - **Notes:** several notes with a formatting toolbar: heading, bold, italic, underline, strikethrough, highlight, bulleted, numbered and check lists, undo and redo. They save themselves.
 - **Clipboard:** history with search and pins. Click an item to copy it again.
 - **Inbox:** alerts from the timer, battery and network.
 - **Device:** battery, network, hardware, and how long the page has been open.
 
+## AI tokens
+- **Don't use AI?** Settings → AI tokens → untick **Track AI tokens**. The AI tab, side bar, pill count and alerts disappear, Island stops reading AI logs and deletes its saved totals.
+- **Daily budget:** set one in millions of tokens and the island tells you at 80% and 100%; the ring turns amber, then red. With several tools the budget covers them together. Without a budget, a ring compares today with that tool's busiest day this week.
+- **Estimated cost:** what the Claude tokens would cost at Anthropic's API prices (as of 3 December 2026, in `desktop/ai-watch.ps1`). It's an estimate, not your bill; a subscription doesn't charge per token. Models without a listed price, including Codex and Gemini, are left out.
+- **Real plan limits:** Island shows the 5-hour and weekly figures Claude Code last saved in `%USERPROFILE%\.claude.json`. Claude Code doesn't refresh them after every reply, so a figure read before your latest reply is shown as "≥" with the time it was read, and doesn't drive the ring. This is an internal Claude Code file that could change in an update.
+- **Fresher limits (optional):** Claude Code also passes them to its status line, which is part of Claude Code in a terminal. To use that, add this to `%USERPROFILE%\.claude\settings.json`, with your user name and forward slashes (it replaces any status line you already have):
+
+  ```json
+  "statusLine": {
+    "type": "command",
+    "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/YOU/AppData/Local/Programs/Island/claude-limits.ps1"
+  }
+  ```
+
+  The numbers appear after the first reply in a session, for claude.ai Pro, Max and Ultra plans, and drop away once their window resets. Codex CLI writes its limits into its logs, so those need no setup (not yet tried against a real Codex install).
+
 ## Look and hiding
 - **Themes** (Settings → Theme): Midnight, Graphite and Glass, plus six accent colours. In the Windows app Glass really is see-through; it isn't blurred there, so use the **See-through** slider if the text gets hard to read.
 - **Hide:** the arrow button or **Ctrl+Alt+H** shrinks the island to a thin bar at the top; click it to bring it back. **Hide automatically** slides it away until you point at the top edge.
+- **Full screen** (Windows app): the island and side bar step aside while a game or video fills the main screen, and important alerts wait until you're back. Turn this off under Settings → Hiding.
 
 ## Expanded view: three layouts
 Choose one in **Settings → Expanded view**, or with the layout button in the island's header:
@@ -43,7 +60,7 @@ The see-through overlay at the top of your screen lives in `desktop/host/island-
 - It shows the same island page, from `dist/`. After changing the page, run `npm run build` and choose **Reload island** in the tray.
 - Music comes from any app through Windows (`desktop/media-watch.ps1`), and the clipboard history records everything you copy.
 - Shortcuts: **Ctrl+Alt+Space** opens the island (**Ctrl+Alt+I** if another app already uses that), **Ctrl+Alt+H** hides it.
-- The volume mixer (`desktop/audio.ps1`) and token counter (`desktop/ai-watch.ps1`) are part of the host. The token counter reads only counts, model names and times, and sends nothing anywhere.
+- The volume mixer (`desktop/audio.ps1`) and token counter (`desktop/ai-watch.ps1`) are part of the host. The token counter keeps only counts, model names, times and the names of project folders, never prompts or replies, and sends nothing anywhere. It saves the last 7 days in `%LOCALAPPDATA%\Island\ai-cache.tsv` so the next start is quick.
 - Tray menu: Open, Hide, Start with Windows, Add desktop shortcut, Reload, Quit.
 - To recreate the shortcuts, run `desktop\make-shortcuts.ps1`; add `-Startup` to also start Island when you sign in.
 - If something goes wrong, the log is at `%LOCALAPPDATA%\Island\host.log`.

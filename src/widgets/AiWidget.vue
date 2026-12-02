@@ -1,16 +1,15 @@
 <script setup>
 import { computed, ref } from 'vue'
 import Icon from '../components/Icon.vue'
-import { ai, usedSources, combine, formatTokens, aiBusy } from '../stores/ai'
-import { useNow, formatDate } from '../lib/time'
+import { ai, usedSources, combine, formatTokens, formatCost, isBusy, budgetPercent } from '../stores/ai'
+import { settings } from '../stores/settings'
+import { useNow, formatDate, formatTime } from '../lib/time'
 
 const now = useNow()
-const picked = ref('all')
 
-const shown = computed(() => {
-  const list = usedSources.value.filter((s) => picked.value === 'all' || s.id === picked.value)
-  return combine(list.length ? list : usedSources.value)
-})
+// The tool picked here, or by clicking its ring on the side bar.
+const picked = computed(() => (usedSources.value.some((s) => s.id === ai.pick) ? ai.pick : 'all'))
+const shown = computed(() => combine(usedSources.value.filter((s) => picked.value === 'all' || s.id === picked.value)))
 
 const PARTS = [
   { key: 'input', label: 'Input', hint: 'Fresh text sent to the model' },
@@ -45,6 +44,48 @@ const lastSeen = computed(() => {
   const hours = Math.floor(mins / 60)
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
 })
+
+// ---- Estimated cost ----
+const cost = computed(() => {
+  const { today, week } = shown.value
+  if (!(week.total > week.unpriced)) return null // none of these models has a known price
+  return { today: today.cost, week: week.cost, partial: week.unpriced > 0 }
+})
+
+// ---- Plan limits and budget ----
+const resets = (at) => {
+  const date = new Date(at)
+  const time = formatTime(date, { h24: settings.use24h })
+  return at - now.value < 20 * 3600_000 ? time : `${formatDate(date, { weekday: 'short' })} ${time}`
+}
+
+const when = (at) => {
+  const date = new Date(at)
+  const time = formatTime(date, { h24: settings.use24h })
+  return date.toDateString() === new Date(now.value).toDateString() ? time : `${formatDate(date, { weekday: 'short' })} ${time}`
+}
+
+const meters = computed(() => {
+  const list = shown.value.limits
+    .filter((l) => l.resetsAt > now.value)
+    .map((l) => ({
+      key: l.source + l.label,
+      label: usedSources.value.length > 1 ? `${l.source} ${l.label.toLowerCase()}` : l.label,
+      percent: Math.round(l.used),
+      atLeast: l.behind,
+      note: l.behind ? `as of ${when(l.seenAt)} · resets ${resets(l.resetsAt)}` : `resets ${resets(l.resetsAt)}`,
+    }))
+  if (budgetPercent.value != null && picked.value === 'all') {
+    list.push({ key: 'budget', label: 'Daily budget', percent: budgetPercent.value, note: `of ${formatTokens(settings.aiBudget * 1e6)} tokens` })
+  }
+  return list.map((m) => ({ ...m, level: m.percent >= 100 ? 'over' : m.percent >= 80 ? 'near' : '' }))
+})
+
+// ---- Projects ----
+const allProjects = ref(false)
+const projects = computed(() => shown.value.projects)
+const visibleProjects = computed(() => (allProjects.value ? projects.value : projects.value.slice(0, 4)))
+const busiest = computed(() => Math.max(1, ...projects.value.map((p) => p.week)))
 </script>
 
 <template>
@@ -53,28 +94,30 @@ const lastSeen = computed(() => {
       <span class="setup-icon"><Icon name="spark" :size="22" /></span>
       <strong>Token usage needs Island for Windows</strong>
       <p class="muted small">
-        The counts come from logs that Claude Code, Codex CLI and Gemini CLI keep on your PC. A website isn't allowed to
-        read them.
+        The counts come from logs that Claude Code, Antigravity, Codex CLI and Gemini CLI keep on your PC. A website isn't
+        allowed to read them.
       </p>
+      <button type="button" class="chip" @click="settings.aiOn = false">I don't need AI tracking</button>
     </div>
 
     <div v-else-if="!usedSources.length" class="music-setup">
       <span class="setup-icon"><Icon name="spark" :size="22" /></span>
       <strong>{{ ai.ready && !ai.scanning ? 'No usage in the last 7 days' : 'Reading your AI logs…' }}</strong>
-      <p class="muted small">Use Claude Code, Codex CLI or Gemini CLI and the tokens show up here by themselves.</p>
+      <p class="muted small">Use Claude Code, Antigravity, Codex CLI or Gemini CLI and the tokens show up here by themselves.</p>
+      <button type="button" class="chip" @click="settings.aiOn = false">I don't use AI, turn this off</button>
     </div>
 
     <div v-else class="ai-body scroll">
       <div v-if="usedSources.length > 1" class="chips" role="group" aria-label="Source">
-        <button type="button" class="chip" :class="{ on: picked === 'all' }" @click="picked = 'all'">All</button>
-        <button v-for="s in usedSources" :key="s.id" type="button" class="chip" :class="{ on: picked === s.id }" @click="picked = s.id">
+        <button type="button" class="chip" :class="{ on: picked === 'all' }" @click="ai.pick = 'all'">All</button>
+        <button v-for="s in usedSources" :key="s.id" type="button" class="chip" :class="{ on: picked === s.id }" @click="ai.pick = s.id">
           {{ s.name }}
         </button>
       </div>
 
       <div class="ai-hero">
         <div class="card ai-stat">
-          <span class="muted tiny">Today <span v-if="aiBusy" class="ai-live">● working</span></span>
+          <span class="muted tiny">Today <span v-if="isBusy(shown.lastAt)" class="ai-live">● working</span></span>
           <strong class="ai-big" :title="exact(shown.today.total)">{{ formatTokens(shown.today.total) }}</strong>
           <span class="muted tiny">{{ shown.today.replies }} replies<template v-if="lastSeen"> · last {{ lastSeen }}</template></span>
         </div>
@@ -85,12 +128,50 @@ const lastSeen = computed(() => {
         </div>
       </div>
 
+      <div v-if="meters.length" class="card ai-meters">
+        <div v-for="m in meters" :key="m.key" class="ai-meter" :class="m.level">
+          <span class="row between tiny">
+            <span>{{ m.label }}</span>
+            <span><b>{{ m.atLeast ? '≥ ' : '' }}{{ m.percent }}%</b> <span class="muted">{{ m.note }}</span></span>
+          </span>
+          <span class="ai-track"><span :style="{ width: Math.min(100, m.percent) + '%' }" /></span>
+        </div>
+      </div>
+
+      <div v-if="cost" class="card ai-cost">
+        <span class="muted tiny">Estimated cost at API prices</span>
+        <span><b>≈ {{ formatCost(cost.today) }}</b> <span class="muted tiny">today</span></span>
+        <span><b>≈ {{ formatCost(cost.week) }}</b> <span class="muted tiny">7 days</span></span>
+        <span class="muted tiny ai-cost-note">
+          An estimate, not your bill: a subscription doesn't charge per token.<template v-if="cost.partial"> Models without a known price are left out.</template>
+        </span>
+      </div>
+
       <dl class="ai-parts">
         <div v-for="p in PARTS" :key="p.key" class="card" :title="`${p.hint} (${exact(shown.today[p.key])} today)`">
           <dt class="muted tiny">{{ p.label }}</dt>
           <dd>{{ formatTokens(shown.today[p.key]) }}</dd>
         </div>
       </dl>
+
+      <div v-if="projects.length" class="card ai-projects">
+        <div class="ai-project head muted tiny">
+          <span>Projects</span>
+          <span>Today</span>
+          <span>7 days</span>
+        </div>
+        <div v-for="p in visibleProjects" :key="p.name" class="ai-project tiny">
+          <span class="ai-project-name" :title="p.weekCost ? `${p.name}: about ${formatCost(p.weekCost)} at API prices over 7 days` : p.name">
+            <span class="truncate">{{ p.name }}</span>
+            <span class="ai-share" :style="{ width: (100 * p.week) / busiest + '%' }" />
+          </span>
+          <span :title="exact(p.today)">{{ p.today ? formatTokens(p.today) : '–' }}</span>
+          <span class="muted" :title="exact(p.week)">{{ formatTokens(p.week) }}</span>
+        </div>
+        <button v-if="projects.length > 4" type="button" class="chip ai-more" @click="allProjects = !allProjects">
+          {{ allProjects ? 'Show fewer' : `Show all ${projects.length}` }}
+        </button>
+      </div>
 
       <div class="card ai-chart">
         <span class="muted tiny">Last 7 days</span>
@@ -106,7 +187,9 @@ const lastSeen = computed(() => {
       <ul v-if="shown.models.length" class="ai-models">
         <li v-for="m in shown.models" :key="m.name" class="row between tiny">
           <span class="truncate">{{ m.name }}</span>
-          <span class="muted" :title="exact(m.total)">{{ formatTokens(m.total) }} today</span>
+          <span class="muted" :title="exact(m.total)">
+            {{ formatTokens(m.total) }} today<template v-if="m.cost"> · ≈ {{ formatCost(m.cost) }}</template>
+          </span>
         </li>
       </ul>
 
@@ -115,8 +198,8 @@ const lastSeen = computed(() => {
       </p>
       <p class="muted tiny">
         <template v-if="ai.scanning">Still reading older logs… </template>
-        Counted from the logs on this PC. Chats on claude.ai, ChatGPT or Gemini in a browser aren't logged here, and this
-        isn't your plan's remaining limit.
+        Counted from the logs on this PC. Chats on claude.ai, ChatGPT or Gemini in a browser aren't logged here.
+        <template v-if="!shown.limits.length"> Your plan's remaining limit isn't in these logs.</template>
       </p>
     </div>
   </div>

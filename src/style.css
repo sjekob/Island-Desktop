@@ -10,6 +10,8 @@
   --line: rgba(255, 255, 255, 0.15);
   --edge: rgba(255, 255, 255, 0.075);
   --accent: #9d8cff;
+  --warn: #ff9f1c;
+  --over: #ff4d5e;
   --on-accent: #0b0b10;
   --tint: 0.8;
   --spring: cubic-bezier(0.32, 1.35, 0.5, 1);
@@ -1810,6 +1812,94 @@ html.glass:not(.desktop) .page {
   gap: 3px;
 }
 
+.ai-meters {
+  display: grid;
+  gap: 8px;
+  padding: 9px 14px;
+}
+
+.ai-meter {
+  --bar: var(--accent);
+  display: grid;
+  gap: 4px;
+}
+
+.ai-meter.near {
+  --bar: var(--warn);
+}
+
+.ai-meter.over {
+  --bar: var(--over);
+}
+
+.ai-meter.near b,
+.ai-meter.over b {
+  color: var(--bar);
+}
+
+.ai-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ai-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar);
+}
+
+.ai-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 9px 14px;
+  font-size: 15px;
+}
+
+.ai-cost > :first-child,
+.ai-cost-note {
+  flex-basis: 100%;
+}
+
+.ai-projects {
+  display: grid;
+  gap: 5px;
+  padding: 9px 14px;
+}
+
+.ai-project {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 58px 58px;
+  gap: 10px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-project > :not(:first-child) {
+  text-align: right;
+}
+
+.ai-project-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-share {
+  height: 3px;
+  min-width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.ai-more {
+  justify-self: start;
+}
+
 /* ---------- Volume mixer ---------- */
 
 .mix {
@@ -2063,31 +2153,64 @@ html.side-view body {
   user-select: none;
 }
 
+/* Painted like the island: the same background, accent glow and thin rim in every theme. */
 .side {
   --text: #f5f5f7;
-  --fill: #050506;
-  --rim: transparent;
-  width: 72px;
+  --warn: #ff9f1c;
+  --over: #ff4d5e;
+  --top: #121218;
+  --bottom: var(--island, #000);
+  --glow: 20%;
+  --rim: rgba(255, 255, 255, 0.11);
+  width: 52px;
   color: var(--text);
 }
 
 .side.theme-graphite {
-  --fill: #2a292f;
+  --top: #37363d;
+  --bottom: #222127;
+  --glow: 14%;
 }
 
 .side.theme-glass {
-  --fill: rgba(16, 17, 24, var(--tint));
-  --rim: rgba(255, 255, 255, 0.24);
+  --top: rgba(46, 47, 56, var(--tint));
+  --bottom: rgba(16, 17, 24, var(--tint));
+  --glow: 28%;
+  --rim: rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .side-bar {
   position: relative;
+  cursor: grab;
+  touch-action: none;
 }
 
 .side-shape {
   position: absolute;
   inset: 0;
-  fill: var(--fill);
+}
+
+.side-shape .fill-top {
+  stop-color: var(--top);
+}
+
+.side-shape .fill-bottom {
+  stop-color: var(--bottom);
+}
+
+.side-shape .glow-in {
+  stop-color: var(--accent);
+  stop-opacity: var(--glow);
+}
+
+.side-shape .glow-out {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+
+.side-shape .rim {
+  fill: none;
   stroke: var(--rim);
 }
 
@@ -2095,16 +2218,16 @@ html.side-view body {
   position: relative;
   list-style: none;
   margin: 0;
-  padding: 30px 0 0;
+  padding: 22px 0 0;
   display: grid;
-  gap: 8px;
+  gap: 2px;
 }
 
 .side-item {
   all: unset;
   box-sizing: border-box;
-  width: 72px;
-  height: 68px;
+  width: 52px;
+  height: 50px;
   display: grid;
   justify-items: center;
   align-content: center;
@@ -2112,32 +2235,48 @@ html.side-view body {
   cursor: pointer;
 }
 
+.side-item.near {
+  --ring: var(--warn);
+}
+
+.side-item.over {
+  --ring: var(--over);
+}
+
 .side-ring {
   display: block;
-  width: 46px;
-  height: 46px;
+  width: 32px;
+  height: 32px;
   transition: transform 0.15s ease;
 }
 
+.side-ring svg {
+  display: block;
+}
+
 .side-item:hover .side-ring {
-  transform: scale(1.07);
+  transform: scale(1.08);
 }
 
 .side-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -4px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .side-ring circle {
   fill: none;
-  stroke-width: 4;
+  stroke-width: 3;
   stroke-linecap: round;
   transition: stroke-dasharray 0.6s ease;
 }
 
 .side-ring .track {
-  stroke: rgba(255, 255, 255, 0.16);
+  stroke: rgba(255, 255, 255, 0.13);
+}
+
+.side-ring .used {
+  stroke: var(--ring, var(--accent));
 }
 
 .side-ring .glyph {
@@ -2154,27 +2293,37 @@ html.side-view body {
 }
 
 .side-label {
-  font-size: 12.5px;
+  font-size: 10.5px;
+  font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
+.side-item.near .side-label,
+.side-item.over .side-label {
+  color: var(--ring);
+}
+
 .side-buttons {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding-top: 8px;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  width: 40px;
+  height: 26px;
+  margin: 3px auto 0;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .side-btn {
-  width: 36px;
-  height: 36px;
+  width: 20px;
+  height: 22px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--rim);
-  color: var(--text);
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 65%, transparent);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -2182,31 +2331,39 @@ html.side-view body {
 
 .side-btn:hover {
   color: var(--accent);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .side-btn:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -3px;
+  outline-offset: -2px;
 }
 
 .side-tab {
   all: unset;
   position: absolute;
   right: 0;
-  width: 10px;
-  height: 72px;
-  border-radius: 5px 0 0 5px;
-  background: var(--fill, #050506);
+  width: 8px;
+  height: 60px;
+  border-radius: 4px 0 0 4px;
+  background: var(--bottom);
+  box-shadow: inset 0 0 0 1px var(--rim);
   cursor: pointer;
+}
+
+.side.edge-left .side-tab {
+  right: auto;
+  left: 0;
+  border-radius: 0 4px 4px 0;
 }
 
 .side-tab::after {
   content: '';
   position: absolute;
-  left: 4px;
-  top: 20px;
+  left: 3px;
+  top: 16px;
   width: 2px;
-  height: 32px;
+  height: 28px;
   border-radius: 1px;
   background: var(--accent);
 }

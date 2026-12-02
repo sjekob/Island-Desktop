@@ -41,9 +41,15 @@ const defaults = () => ({
   hidden: false,
   autoHide: false,
   tokenPill: 'active',
+  aiOn: true, // false: no AI tab, side bar, alerts or log reading at all
   sideDock: true,
   sideHidden: false,
+  sideEdge: 'right',
+  sidePos: 0.5, // 0 at the top of the screen, 1 at the bottom
+  sideBrandColors: false,
   aiBudget: 0, // millions of tokens a day; 0 compares today with your busiest day
+  aiAlerts: true,
+  hideFullscreen: true,
   peekOnTrack: true,
   order: [...WIDGET_IDS],
   disabled: [],
@@ -76,6 +82,8 @@ function loadSettings() {
   if (!ACCENTS.some((a) => a.id === s.accent)) s.accent = 'iris'
   if (!TOKEN_PILL.some((t) => t.id === s.tokenPill)) s.tokenPill = 'active'
   s.aiBudget = Math.min(100000, Math.max(0, Number(s.aiBudget) || 0))
+  if (s.sideEdge !== 'left') s.sideEdge = 'right'
+  s.sidePos = Number.isFinite(s.sidePos) ? Math.min(1, Math.max(0, s.sidePos)) : 0.5
   s.glassTint = Math.min(92, Math.max(35, Number(s.glassTint) || 80))
   return s
 }

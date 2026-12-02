@@ -4,6 +4,7 @@ import Icon from './Icon.vue'
 import { WIDGETS } from '../widgets'
 import { settings, LAYOUTS, THEMES, ACCENTS, TOKEN_PILL } from '../stores/settings'
 import { media } from '../stores/media'
+import { ai, totals, formatTokens } from '../stores/ai'
 import { desktop } from '../lib/desktop'
 import { requestNotifications } from '../stores/inbox'
 import { reset as resetTimer, isActive } from '../stores/timer'
@@ -16,11 +17,13 @@ const notif = ref('Notification' in window ? Notification.permission : 'unsuppor
 
 const zoneValid = computed(() => zones.includes(newZone.value))
 
-function move(index, delta) {
-  const target = index + delta
-  if (target < 0 || target >= settings.order.length) return
+function move(id, delta) {
+  const other = widgetList.value[widgetList.value.indexOf(id) + delta]
+  if (!other) return
   const list = settings.order
-  ;[list[index], list[target]] = [list[target], list[index]]
+  const a = list.indexOf(id)
+  const b = list.indexOf(other)
+  ;[list[a], list[b]] = [list[b], list[a]]
 }
 
 function toggleWidget(id, on) {
@@ -44,6 +47,8 @@ function setMinutes(key, value) {
 }
 
 const hasSideBar = !!desktop?.sideBar
+const hidesForFullscreen = !!desktop?.fullscreenHide
+const widgetList = computed(() => settings.order.filter((id) => id !== 'ai' || settings.aiOn))
 
 async function allowNotifications() {
   notif.value = await requestNotifications()
@@ -103,37 +108,63 @@ function eraseEverything() {
       <h3>Hiding</h3>
       <label class="check"><input v-model="settings.autoHide" type="checkbox" /> Hide automatically; point at the top edge to bring it back</label>
       <p class="muted tiny">Or hide it yourself with the arrow button or <b>Ctrl + Alt + H</b>, then click the thin bar to bring it back.</p>
+      <label v-if="hidesForFullscreen" class="check">
+        <input v-model="settings.hideFullscreen" type="checkbox" /> Get out of the way while a game or video fills the screen
+      </label>
     </section>
 
     <section>
       <h3>AI tokens</h3>
-      <label class="row gap-sm small">
-        <span>Show today's tokens in the pill</span>
-        <select v-model="settings.tokenPill" class="input pick">
-          <option v-for="o in TOKEN_PILL" :key="o.id" :value="o.id">{{ o.title }}</option>
-        </select>
-      </label>
-      <template v-if="hasSideBar">
-        <label class="check"><input v-model="settings.sideDock" type="checkbox" /> AI side bar on the right of the screen</label>
-        <label v-if="settings.sideDock" class="check">
-          <input v-model="settings.sideHidden" type="checkbox" /> Tuck the side bar into the edge (Ctrl + Alt + A)
+      <label class="check"><input v-model="settings.aiOn" type="checkbox" /> Track AI tokens</label>
+      <p v-if="!settings.aiOn" class="muted tiny">
+        Off: no AI tab, side bar or alerts, and Island doesn't read any AI logs. Turn it on if you start using AI tools.
+      </p>
+      <template v-else>
+        <label class="row gap-sm small">
+          <span>Show today's tokens in the pill</span>
+          <select v-model="settings.tokenPill" class="input pick">
+            <option v-for="o in TOKEN_PILL" :key="o.id" :value="o.id">{{ o.title }}</option>
+          </select>
         </label>
-        <div class="row gap-sm small">
-          <label for="s-budget">Daily budget</label>
-          <input
-            id="s-budget"
-            class="input narrow"
-            inputmode="decimal"
-            :value="settings.aiBudget || ''"
-            placeholder="auto"
-            @change="settings.aiBudget = Math.max(0, parseFloat($event.target.value) || 0)"
-          />
-          <span class="muted">million tokens</span>
-        </div>
-        <p class="muted tiny">
-          The side bar's percentages are today's tokens against this budget. Left empty, they compare today with your
-          busiest day this week. Neither is your plan's limit.
-        </p>
+        <template v-if="ai.available">
+          <div class="row gap-sm small">
+            <label for="s-budget">Daily budget</label>
+            <input
+              id="s-budget"
+              class="input narrow"
+              inputmode="decimal"
+              :value="settings.aiBudget || ''"
+              placeholder="none"
+              @change="settings.aiBudget = Math.min(100000, Math.max(0, parseFloat($event.target.value) || 0))"
+            />
+            <span class="muted">million tokens</span>
+          </div>
+          <label v-if="settings.aiBudget" class="check">
+            <input v-model="settings.aiAlerts" type="checkbox" /> Tell me at 80% and 100%
+          </label>
+          <p class="muted tiny">
+            Today so far: {{ formatTokens(totals.today.total) }}, mostly context re-read from the cache. The budget is
+            your own target, not your plan's limit.
+          </p>
+        </template>
+        <template v-if="hasSideBar">
+          <label class="check"><input v-model="settings.sideDock" type="checkbox" /> AI side bar at the edge of the screen</label>
+          <template v-if="settings.sideDock">
+            <label class="check">
+              <input v-model="settings.sideHidden" type="checkbox" /> Tuck the side bar into the edge (Ctrl + Alt + A)
+            </label>
+            <label class="check"><input v-model="settings.sideBrandColors" type="checkbox" /> Give each AI its own ring colour</label>
+            <div class="row gap-sm small">
+              <label for="s-edge">Position</label>
+              <select id="s-edge" v-model="settings.sideEdge" class="input pick">
+                <option value="right">Right edge</option>
+                <option value="left">Left edge</option>
+              </select>
+              <button type="button" class="chip" :disabled="settings.sidePos === 0.5" @click="settings.sidePos = 0.5">Centre it</button>
+            </div>
+            <p class="muted tiny">Or drag the bar itself up, down or across to the other edge.</p>
+          </template>
+        </template>
       </template>
     </section>
 
@@ -165,21 +196,21 @@ function eraseEverything() {
     <section>
       <h3>Widgets</h3>
       <ul class="setting-list">
-        <li v-for="(id, i) in settings.order" :key="id" class="row between">
+        <li v-for="(id, i) in widgetList" :key="id" class="row between">
           <label class="check">
             <input type="checkbox" :checked="!settings.disabled.includes(id)" @change="toggleWidget(id, $event.target.checked)" />
             <Icon :name="WIDGETS[id].icon" :size="14" /> {{ WIDGETS[id].title }}
           </label>
           <span class="row">
-            <button type="button" class="icon-btn sm" :disabled="i === 0" :aria-label="`Move ${WIDGETS[id].title} up`" @click="move(i, -1)">
+            <button type="button" class="icon-btn sm" :disabled="i === 0" :aria-label="`Move ${WIDGETS[id].title} up`" @click="move(id, -1)">
               <Icon name="up" :size="14" />
             </button>
             <button
               type="button"
               class="icon-btn sm"
-              :disabled="i === settings.order.length - 1"
+              :disabled="i === widgetList.length - 1"
               :aria-label="`Move ${WIDGETS[id].title} down`"
-              @click="move(i, 1)"
+              @click="move(id, 1)"
             >
               <Icon name="down" :size="14" />
             </button>

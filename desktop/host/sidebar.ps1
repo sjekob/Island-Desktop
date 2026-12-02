@@ -1,4 +1,5 @@
-# The AI side bar: a second small window on the right edge of the screen, showing the same page with ?view=side.
+# The AI side bar: a second small window on the left or right edge of the screen, showing the same page with ?view=side.
+# You can drag it up and down, or across to the other edge.
 # Dot-sourced by island-host.ps1, whose window, helpers and message handling it shares.
 #
 # The window is always see-through, so the page can draw the curved shape with smooth edges.
@@ -6,12 +7,12 @@
 
 $script:side = @{
     on = $false; form = $null; view = $null; pending = $null; timer = $null
-    shape = @{ w = 72.0; h = 220.0; hidden = $false } # page pixels
+    shape = @{ w = 52.0; h = 124.0; hidden = $false } # page pixels
+    edge = 'right'; pos = 0.5 # 0 at the top of the screen, 1 at the bottom
+    drag = $null
 }
-$SIDE_FLARE = 22.0   # where the bar curves into the screen edge
-$SIDE_CORNER = 24.0
-$SIDE_BUTTON = 36.0  # the two round buttons under the bar
-$SIDE_GAP = 8.0
+$SIDE_FLARE = 16.0   # where the bar curves into the screen edge
+$SIDE_CORNER = 18.0
 
 function Send-ToSide([string]$type, [string]$dataJson) {
     try {
@@ -30,31 +31,37 @@ function New-SidePath {
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
     $path.FillMode = 'Winding'
     if ($shape.hidden) {
-        # A slim tab, halfway down.
-        $left = [single]($w - 10 * $s)
-        $top = [single]($h / 2 - 36 * $s)
-        $d = [single](10 * $s)
+        # A slim tab, halfway down the bar.
+        $left = [single]($w - 8 * $s)
+        $top = [single]($h / 2 - 30 * $s)
+        $d = [single](8 * $s)
         $path.AddArc($left, $top, $d, $d, 180, 90)
-        $path.AddLine($w, $top, $w, [single]($top + 72 * $s))
-        $path.AddArc($left, [single]($top + 72 * $s - $d), $d, $d, 90, 90)
+        $path.AddLine($w, $top, $w, [single]($top + 60 * $s))
+        $path.AddArc($left, [single]($top + 60 * $s - $d), $d, $d, 90, 90)
         $path.CloseFigure()
-        return $path
     }
-    $f = [single]($SIDE_FLARE * $s)
-    $r = [single]($SIDE_CORNER * $s)
-    $path.AddArc([single]($w - 2 * $f), [single](-$f), [single](2 * $f), [single](2 * $f), 0, 90)
-    $path.AddArc(0, $f, [single](2 * $r), [single](2 * $r), 270, -90)
-    $path.AddArc(0, [single]($h - $f - 2 * $r), [single](2 * $r), [single](2 * $r), 180, -90)
-    $path.AddArc([single]($w - 2 * $f), [single]($h - $f), [single](2 * $f), [single](2 * $f), 270, 90)
-    $path.CloseFigure()
-    $button = [single]($SIDE_BUTTON * $s)
-    $x = [single](($w - $button) / 2)
-    foreach ($i in 0, 1) {
-        $y = [single]($h + ($SIDE_GAP + $i * ($SIDE_BUTTON + $SIDE_GAP)) * $s)
-        $path.StartFigure()
-        $path.AddEllipse($x, $y, $button, $button)
+    else {
+        $f = [single]($SIDE_FLARE * $s)
+        $r = [single]($SIDE_CORNER * $s)
+        $path.AddArc([single]($w - 2 * $f), [single](-$f), [single](2 * $f), [single](2 * $f), 0, 90)
+        $path.AddArc(0, $f, [single](2 * $r), [single](2 * $r), 270, -90)
+        $path.AddArc(0, [single]($h - $f - 2 * $r), [single](2 * $r), [single](2 * $r), 180, -90)
+        $path.AddArc([single]($w - 2 * $f), [single]($h - $f), [single](2 * $f), [single](2 * $f), 270, 90)
+        $path.CloseFigure()
+    }
+    if ($script:side.edge -eq 'left') {
+        $mirror = New-Object System.Drawing.Drawing2D.Matrix(-1, 0, 0, 1, $w, 0)
+        $path.Transform($mirror)
+        $mirror.Dispose()
     }
     $path
+}
+
+function Get-SideLocation([int]$w, [int]$h) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $x = if ($script:side.edge -eq 'left') { $bounds.X } else { $bounds.Right - $w }
+    $y = $bounds.Y + [int](($bounds.Height - $h) * $script:side.pos)
+    New-Object System.Drawing.Point($x, $y)
 }
 
 function Update-SidePlacement {
@@ -64,8 +71,8 @@ function Update-SidePlacement {
     $shape = $script:side.shape
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $w = [int][Math]::Round($shape.w * $s)
-    $h = [int][Math]::Round(($shape.h + 2 * ($SIDE_BUTTON + $SIDE_GAP)) * $s)
-    $window.Bounds = New-Object System.Drawing.Rectangle(($bounds.Right - $w), ($bounds.Y + [int](($bounds.Height - $h) / 2)), $w, $h)
+    $h = [int][Math]::Round($shape.h * $s)
+    $window.Bounds = New-Object System.Drawing.Rectangle((Get-SideLocation $w $h), (New-Object System.Drawing.Size($w, $h)))
     $path = New-SidePath
     $region = New-Object System.Drawing.Region($path)
     # A hair wider than the drawing, so the cut-out never shaves its smooth edge.
@@ -78,6 +85,52 @@ function Update-SidePlacement {
     $pen.Dispose()
     if ($old) { $old.Dispose() }
     $script:side.placedFor = "$bounds|$s"
+}
+
+function Set-SidePlace([string]$edge, [double]$pos) {
+    if ($script:side.drag -and $script:side.drag.Enabled) { return } # the mouse decides right now
+    $script:side.edge = if ($edge -eq 'left') { 'left' } else { 'right' }
+    $script:side.pos = [Math]::Min(1.0, [Math]::Max(0.0, $pos))
+    Send-ToSide 'sidedock' "`"$($script:side.edge)`""
+    Update-SidePlacement
+}
+
+# The window follows the mouse until the button is let go, hopping to whichever edge is nearer.
+function Start-SideDrag {
+    if (-not $script:Native -or -not $script:side.form) { return }
+    if (-not $script:side.drag) {
+        $script:side.drag = New-Object System.Windows.Forms.Timer
+        $script:side.drag.Interval = 15
+        $script:side.drag.add_Tick({
+                try { Step-SideDrag }
+                catch { Write-Log "side drag: $_"; $script:side.drag.Stop() }
+            })
+    }
+    $script:side.grab = [System.Windows.Forms.Cursor]::Position.Y - $script:side.form.Top
+    $script:side.drag.Start()
+}
+
+function Step-SideDrag {
+    # Either mouse button, so swapped buttons work too.
+    $down = ($script:Native::GetAsyncKeyState(1) -band 0x8000) -or ($script:Native::GetAsyncKeyState(2) -band 0x8000)
+    if (-not $down) {
+        $script:side.drag.Stop()
+        $where = @{ edge = $script:side.edge; pos = [Math]::Round($script:side.pos, 4) }
+        Send-ToPage 'sidemove' (ConvertTo-Json -InputObject $where -Compress)
+        return
+    }
+    $mouse = [System.Windows.Forms.Cursor]::Position
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $window = $script:side.form
+    $edge = if ($mouse.X -lt $bounds.X + $bounds.Width / 2) { 'left' } else { 'right' }
+    $travel = [Math]::Max(1, $bounds.Height - $window.Height)
+    $script:side.pos = [Math]::Min(1.0, [Math]::Max(0.0, ($mouse.Y - $script:side.grab - $bounds.Y) / $travel))
+    if ($edge -ne $script:side.edge) {
+        $script:side.edge = $edge
+        Send-ToSide 'sidedock' "`"$edge`""
+        Update-SidePlacement
+    }
+    else { $window.Location = Get-SideLocation $window.Width $window.Height }
 }
 
 function New-SideBar {
@@ -165,18 +218,22 @@ function Set-SideBar([bool]$on) {
 function Receive-FromSide([string]$json) {
     $msg = $json | ConvertFrom-Json
     switch ($msg.type) {
-        'side-ready' { if ($script:ai.last) { Send-ToSide 'ai' $script:ai.last } }
+        'side-ready' {
+            Send-ToSide 'sidedock' "`"$($script:side.edge)`""
+            if ($script:ai.last) { Send-ToSide 'ai' $script:ai.last }
+        }
+        'side-drag' { Start-SideDrag }
         'side-shape' {
             $w = [double]$msg.data.w
             $h = [double]$msg.data.h
-            if ($w -lt 40 -or $w -gt 200 -or $h -lt 100 -or $h -gt 800) { return }
+            if ($w -lt 40 -or $w -gt 200 -or $h -lt 80 -or $h -gt 800) { return }
             $script:side.shape = @{ w = $w; h = $h; hidden = [bool]$msg.data.hidden }
             Update-SidePlacement
         }
         'side-action' {
             $action = [string]$msg.data
-            if (@('open', 'settings', 'hide', 'show') -notcontains $action) { return }
-            if (@('open', 'settings') -contains $action) {
+            if ($action -notmatch '^(open(:(claude|codex|gemini|antigravity))?|settings|hide|show)$') { return }
+            if ($action -match '^(open|settings)') {
                 if (-not $form.Visible) { $form.Show() }
                 $form.Activate()
             }

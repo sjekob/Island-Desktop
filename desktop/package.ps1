@@ -26,7 +26,7 @@ if (Test-Path $nested) { Remove-Item -Recurse -Force $nested }
 
 Copy-Item (Join-Path $desktop 'host\island-host.ps1'), (Join-Path $desktop 'host\sidebar.ps1'), (Join-Path $desktop 'host\bridge.js') (Join-Path $stage 'host')
 Copy-Item -Recurse (Join-Path $desktop 'host\webview2') (Join-Path $stage 'host\webview2')
-Copy-Item (Join-Path $desktop 'media-common.ps1'), (Join-Path $desktop 'media-watch.ps1'), (Join-Path $desktop 'audio.ps1'), (Join-Path $desktop 'ai-watch.ps1'), (Join-Path $desktop 'island.ico') $stage
+Copy-Item (Join-Path $desktop 'media-common.ps1'), (Join-Path $desktop 'media-watch.ps1'), (Join-Path $desktop 'audio.ps1'), (Join-Path $desktop 'ai-watch.ps1'), (Join-Path $desktop 'claude-limits.ps1'), (Join-Path $desktop 'island.ico') $stage
 Copy-Item (Join-Path $desktop 'installer\*') $stage
 
 # .cmd and .txt files with Windows line endings

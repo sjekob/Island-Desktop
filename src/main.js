@@ -34,10 +34,21 @@ function startIsland() {
     { immediate: true },
   )
 
-  // The AI side bar is a second desktop window; the island switches it on and off.
+  // The AI side bar is a second desktop window; the island switches it on and off, and remembers where you put it.
   watch(
-    () => settings.sideDock,
+    () => [settings.sideEdge, settings.sidePos],
+    ([edge, pos]) => desktop?.sidePlace?.(edge, pos),
+    { immediate: true },
+  )
+  watch(
+    () => settings.aiOn && settings.sideDock,
     (on) => desktop?.sideBar?.(on),
+    { immediate: true },
+  )
+  desktop?.onSideMove?.(({ edge, pos }) => Object.assign(settings, { sideEdge: edge, sidePos: pos }))
+  watch(
+    () => settings.hideFullscreen,
+    (on) => desktop?.fullscreenHide?.(on),
     { immediate: true },
   )
 

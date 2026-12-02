@@ -4,7 +4,7 @@
   const webview = window.chrome && window.chrome.webview
   if (!webview || window.islandDesktop) return
 
-  const handlers = { media: [], clip: [], blur: [], toggle: [], hide: [], volume: [], ai: [], side: [] }
+  const handlers = { media: [], clip: [], blur: [], toggle: [], hide: [], volume: [], ai: [], side: [], sidemove: [], sidedock: [], fullscreen: [] }
   webview.addEventListener('message', (event) => {
     const msg = event.data
     if (!msg || !handlers[msg.type]) return
@@ -39,11 +39,17 @@
     volumeWatch: (on) => send('volume-watch', !!on),
     volumeCommand: (id, cmd, value) => send('volume-cmd', { id: String(id), cmd: String(cmd), value: Number(value) || 0 }),
     aiWatch: (on) => send('ai-watch', !!on),
+    // Off: the host drops its saved totals and the tray item for the side bar.
+    aiFeature: (on) => send('ai-feature', !!on),
+    // Step aside while a game or video fills the screen.
+    fullscreenHide: (on) => send('fullscreen-hide', !!on),
     // The AI side bar: the island switches it on; the bar itself reports its shape and button presses.
     sideBar: (on) => send('side', !!on),
     sideReady: () => send('side-ready'),
     sideShape: (shape) => send('side-shape', { w: Number(shape.w), h: Number(shape.h), hidden: !!shape.hidden }),
     sideAction: (name) => send('side-action', String(name)),
+    sidePlace: (edge, pos) => send('side-place', { edge: String(edge), pos: Number(pos) }),
+    sideDrag: () => send('side-drag'),
     mediaCommand: (id, cmd, value) => send('media-cmd', { id: String(id), cmd: String(cmd), value: Number(value) || 0 }),
     onMedia: (cb) => handlers.media.push(cb),
     onClip: (cb) => handlers.clip.push(cb),
@@ -53,5 +59,8 @@
     onVolume: (cb) => handlers.volume.push(cb),
     onAi: (cb) => handlers.ai.push(cb),
     onSide: (cb) => handlers.side.push(cb),
+    onSideMove: (cb) => handlers.sidemove.push(cb),
+    onSideDock: (cb) => handlers.sidedock.push(cb),
+    onFullscreen: (cb) => handlers.fullscreen.push(cb),
   }
 })()

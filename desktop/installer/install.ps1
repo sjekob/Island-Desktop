@@ -36,7 +36,7 @@ Start-Sleep -Milliseconds 800
 Say "  Installing to $dest"
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 $null = New-Item -ItemType Directory -Force $dest
-foreach ($item in 'app', 'host', 'media-common.ps1', 'media-watch.ps1', 'audio.ps1', 'ai-watch.ps1', 'island.ico', 'uninstall.ps1', 'Uninstall Island.cmd', 'README.txt') {
+foreach ($item in 'app', 'host', 'media-common.ps1', 'media-watch.ps1', 'audio.ps1', 'ai-watch.ps1', 'claude-limits.ps1', 'island.ico', 'uninstall.ps1', 'Uninstall Island.cmd', 'README.txt') {
     Copy-Item -Recurse -Force (Join-Path $source $item) $dest
 }
 # Files from the internet are marked by Windows; this copy is trusted now.

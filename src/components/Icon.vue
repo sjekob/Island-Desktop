@@ -54,6 +54,7 @@ const paths = {
   todo: '<rect x="3.500" y="4" width="6" height="6" rx="1.500"/><path d="m4 17 2 2 3.500-4M13 7h7M13 17h7"/>',
   undo: '<path d="M8 6 4 10l4 4"/><path d="M4 10h10a6 6 0 0 1 0 12h-2"/>',
   redo: '<path d="m16 6 4 4-4 4"/><path d="M20 10H10a6 6 0 0 0 0 12h2"/>',
+  'chevron-left': '<path d="m15 6-6 6 6 6"/>',
   'chevron-right': '<path d="m9 6 6 6-6 6"/>',
   'layout-tabs': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v5"/>',
   'layout-scroll': '<rect x="5" y="3" width="14" height="7" rx="2"/><rect x="5" y="14" width="14" height="7" rx="2"/>',

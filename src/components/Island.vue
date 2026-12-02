@@ -4,7 +4,7 @@ import Icon from './Icon.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import { WIDGETS } from '../widgets'
 import { settings, LAYOUTS, accentColor } from '../stores/settings'
-import { totals, aiBusy, formatTokens } from '../stores/ai'
+import { ai, totals, aiBusy, formatTokens } from '../stores/ai'
 import { inbox } from '../stores/inbox'
 import { timer, isActive } from '../stores/timer'
 import { currentSource } from '../stores/media'
@@ -32,7 +32,10 @@ const layout = computed(() => settings.layout)
 provide('islandLayout', layout)
 
 const enabled = computed(() =>
-  settings.order.filter((id) => !settings.disabled.includes(id)).map((id) => WIDGETS[id]).filter(Boolean),
+  settings.order
+    .filter((id) => !settings.disabled.includes(id) && (id !== 'ai' || settings.aiOn))
+    .map((id) => WIDGETS[id])
+    .filter(Boolean),
 )
 const currentDef = computed(() => enabled.value.find((w) => w.id === current.value) ?? enabled.value[0])
 const view = computed(() => {
@@ -49,7 +52,7 @@ watch(currentDef, (def) => {
 
 // ---- The pill's content ----
 const tokenChip = computed(() => {
-  if (settings.tokenPill === 'off' || settings.disabled.includes('ai') || !totals.value.today.total) return ''
+  if (!settings.aiOn || settings.tokenPill === 'off' || settings.disabled.includes('ai') || !totals.value.today.total) return ''
   return settings.tokenPill === 'always' || aiBusy.value ? formatTokens(totals.value.today.total) : ''
 })
 
@@ -193,10 +196,17 @@ function cycleLayout() {
 
 // Buttons on the AI side bar, its tray item and its shortcut.
 function onSide(action) {
-  if (action === 'open') expand('ai')
   if (action === 'settings') {
     expand()
     showSettings.value = true
+  }
+  if (!settings.aiOn) return
+  const [name, tool] = action.split(':')
+  if (name === 'open') {
+    // A ring opens that tool's own numbers.
+    ai.pick = tool || 'all'
+    settings.disabled = settings.disabled.filter((id) => id !== 'ai')
+    expand('ai')
   }
   if (action === 'hide') settings.sideHidden = true
   if (action === 'show') settings.sideHidden = false
@@ -270,11 +280,25 @@ function onPanelKey(e) {
 
 // ---- Peeks (short alerts) ----
 let peekTimer = null
+// While a game or video fills the screen the island is out of the way; important alerts wait until it's back.
+let fullscreen = false
+let waiting = null
+function onFullscreen(on) {
+  fullscreen = !!on
+  if (fullscreen || !waiting) return
+  inbox.peek = waiting
+  waiting = null
+}
+
 watch(
   () => inbox.peek,
   (p) => {
     if (!p) return
     inbox.peek = null
+    if (fullscreen) {
+      if (p.seconds >= 8) waiting = p
+      return
+    }
     clearTimeout(peekTimer)
     if (view.value === 'expanded') {
       // Already open: show a slim banner inside the panel instead (but not for songs you can already see).
@@ -344,6 +368,7 @@ onMounted(() => {
     desktop.onToggle(() => (state.value === 'expanded' ? collapse() : expand()))
     desktop.onHide?.(toggleHidden)
     desktop.onSide?.(onSide)
+    desktop.onFullscreen?.(onFullscreen)
   }
   scheduleTuck()
 })

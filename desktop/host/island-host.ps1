@@ -7,7 +7,8 @@
   - Shows the same island page as the website, from ..\..\dist (run "npm run build" in island\web after changes).
   - Music from any app (media-watch.ps1), full clipboard history, tray icon.
   - Volume mixer (audio.ps1), AI token counts (ai-watch.ps1) and the see-through Glass theme.
-  - AI side bar on the right edge of the screen (sidebar.ps1); Ctrl+Alt+A tucks it away.
+  - AI side bar on an edge of the screen (sidebar.ps1); drag to move it, Ctrl+Alt+A tucks it away.
+  - Steps aside while a game or video fills the screen.
   - Ctrl+Alt+Space (or Ctrl+Alt+I if that is taken) opens the island; Ctrl+Alt+H hides or brings it back.
 
   Start it with the Island shortcut, or:
@@ -46,7 +47,12 @@ try {
         @('SetWindowLong', [int], [Type[]]@([IntPtr], [int], [int])),
         @('SetWindowPos', [bool], [Type[]]@([IntPtr], [IntPtr], [int], [int], [int], [int], [uint32])),
         @('RegisterHotKey', [bool], [Type[]]@([IntPtr], [int], [uint32], [uint32])),
-        @('SetWindowCompositionAttribute', [int], [Type[]]@([IntPtr], [IntPtr]))
+        @('SetWindowCompositionAttribute', [int], [Type[]]@([IntPtr], [IntPtr])),
+        @('GetAsyncKeyState', [int16], [Type[]]@([int])),
+        @('GetForegroundWindow', [IntPtr], [Type[]]@()),
+        @('GetWindowRect', [bool], [Type[]]@([IntPtr], [IntPtr])),
+        @('GetClassName', [int], [Type[]]@([IntPtr], [Text.StringBuilder], [int])),
+        @('GetWindowThreadProcessId', [uint32], [Type[]]@([IntPtr], [IntPtr]))
     )
     foreach ($sig in $signatures) {
         $method = $builder.DefinePInvokeMethod($sig[0], 'user32.dll',
@@ -240,6 +246,22 @@ function Receive-FromPage([string]$json) {
         }
         'glass' { Set-Glass ([bool]$msg.data) }
         'side' { Set-SideBar ([bool]$msg.data) }
+        'side-place' { Set-SidePlace ([string]$msg.data.edge) ([double]$msg.data.pos) }
+        'fullscreen-hide' {
+            $script:fs.wanted = [bool]$msg.data
+            Update-Fullscreen
+        }
+        'ai-feature' {
+            $script:ai.feature = [bool]$msg.data
+            if (-not $script:ai.feature) {
+                $script:ai.wanted = $false
+                Stop-Watcher $script:ai
+                $script:ai.last = $null
+                # Not tracking means not keeping anything either.
+                Remove-Item -Path (Join-Path $dataDir 'ai-cache.tsv*') -ErrorAction SilentlyContinue
+            }
+        }
+        'collapsed' { $script:fs.opened = $false }
         'volume-watch' {
             $script:watchVolume = [bool]$msg.data
             if ($script:watchVolume) { Send-Volume }
@@ -330,12 +352,12 @@ function Start-Media {
 }
 
 # ---------- AI token counts (only while the page asks for them) ----------
-$script:ai = @{ wanted = $false; process = $null; read = $null; last = $null; retryAt = [DateTime]::MinValue }
+$script:ai = @{ feature = $true; wanted = $false; process = $null; read = $null; last = $null; retryAt = [DateTime]::MinValue }
 
-function Start-Watcher($watcher, [string]$file) {
+function Start-Watcher($watcher, [string]$file, [string]$extra = '') {
     try {
         $info = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe'
-        $info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $desktopDir $file)
+        $info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path $desktopDir $file), $extra
         $info.UseShellExecute = $false
         $info.RedirectStandardInput = $true
         $info.RedirectStandardOutput = $true
@@ -351,6 +373,64 @@ function Stop-Watcher($watcher) {
     try { if ($watcher.process -and -not $watcher.process.HasExited) { $watcher.process.Kill() } } catch { }
     $watcher.process = $null
     $watcher.read = $null
+}
+
+# ---------- Out of the way during full screen ----------
+$script:fs = @{ wanted = $false; active = $false; seen = 0; opened = $false; hidden = @{} }
+
+# True when the window in front covers the whole main screen the way games and videos do.
+# $null when the window in front is Island's own, which says nothing either way.
+function Test-Fullscreen {
+    $front = $script:Native::GetForegroundWindow()
+    if ($front -eq [IntPtr]::Zero) { return $false }
+    $marshal = [Runtime.InteropServices.Marshal]
+    $memory = $marshal::AllocHGlobal(16)
+    try {
+        $null = $script:Native::GetWindowThreadProcessId($front, $memory)
+        if ($marshal::ReadInt32($memory) -eq $PID) { return $null }
+        $name = New-Object System.Text.StringBuilder 128
+        $null = $script:Native::GetClassName($front, $name, 128)
+        # The desktop itself and the shell's own full-screen layers.
+        if (@('Progman', 'WorkerW', 'Shell_TrayWnd', 'XamlExplorerHostIslandWindow', 'Windows.UI.Core.CoreWindow') -contains "$name") { return $false }
+        $style = $script:Native::GetWindowLong($front, -16)
+        # A maximised ordinary window (title bar and all) is not full screen, even with the taskbar hidden.
+        if (($style -band 0x01000000) -and (($style -band 0x00C00000) -eq 0x00C00000)) { return $false }
+        if (-not $script:Native::GetWindowRect($front, $memory)) { return $false }
+        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $marshal::ReadInt32($memory, 0) -le $bounds.Left -and $marshal::ReadInt32($memory, 4) -le $bounds.Top -and
+        $marshal::ReadInt32($memory, 8) -ge $bounds.Right -and $marshal::ReadInt32($memory, 12) -ge $bounds.Bottom
+    }
+    finally { $marshal::FreeHGlobal($memory) }
+}
+
+# Hides or shows without handing the keyboard to Island, and only brings back what it hid itself.
+function Set-Stepped($window, [string]$name, [bool]$away) {
+    if (-not $window) { return }
+    if ($away -and $window.Visible -and -not $script:fs.hidden[$name]) {
+        $null = $script:Native::SetWindowPos($window.Handle, [IntPtr]::Zero, 0, 0, 0, 0, 0x97) # hide
+        $script:fs.hidden[$name] = $true
+    }
+    elseif (-not $away -and $script:fs.hidden[$name]) {
+        if ($window.Visible) { $null = $script:Native::SetWindowPos($window.Handle, [IntPtr]::new(-1), 0, 0, 0, 0, 0x53) } # show
+        $script:fs.hidden[$name] = $false
+    }
+}
+
+function Update-Fullscreen {
+    if (-not $script:Native) { return }
+    $now = if ($script:fs.wanted) { Test-Fullscreen } else { $false }
+    if ($null -ne $now) {
+        # Two looks in a row, so a window passing through doesn't make the island blink.
+        if ($now -eq $script:fs.active) { $script:fs.seen = 0 }
+        elseif (++$script:fs.seen -ge 2 -or -not $script:fs.wanted) {
+            $script:fs.active = [bool]$now
+            $script:fs.seen = 0
+            $script:fs.opened = $false
+            Send-ToPage 'fullscreen' $(if ($now) { 'true' } else { 'false' })
+        }
+    }
+    Set-Stepped $form 'island' ($script:fs.active -and -not $script:fs.opened)
+    Set-Stepped $script:side.form 'side' $script:fs.active
 }
 
 # ---------- Keyboard shortcuts that work in any app ----------
@@ -449,13 +529,17 @@ $workTimer.add_Tick({
                     $script:ai.read = $script:ai.process.StandardOutput.ReadLineAsync()
                 }
             }
-            elseif ($script:ai.wanted -and [DateTime]::Now -ge $script:ai.retryAt) { Start-Watcher $script:ai 'ai-watch.ps1' }
+            elseif ($script:ai.wanted -and [DateTime]::Now -ge $script:ai.retryAt) { Start-Watcher $script:ai 'ai-watch.ps1' ('-DataDir "{0}"' -f $dataDir) }
 
             # Keyboard shortcuts
             while ($script:hotkeys -and $script:hotkeys.Pressed.Count) {
                 switch ($script:hotkeys.Pressed.Dequeue()) {
                     1 { Open-Island }
-                    2 { if (-not $form.Visible) { $form.Show() } else { Send-ToPage 'hide' 'null' } }
+                    2 {
+                        if ($script:fs.hidden['island']) { Show-OverFullscreen }
+                        elseif (-not $form.Visible) { $form.Show() }
+                        else { Send-ToPage 'hide' 'null' }
+                    }
                     3 { Send-ToPage 'side' '"toggle-hidden"' }
                 }
             }
@@ -478,6 +562,7 @@ $workTimer.add_Tick({
                 }
             }
 
+            if ($script:tick % 2 -eq 1) { Update-Fullscreen }
             if ($script:tick % 10 -eq 5) { Update-SideBar }
 
             # Every 2 s: stay above other always-on-top windows; follow screen/scale changes.
@@ -523,7 +608,15 @@ function New-TrayIcon {
     [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 
+# Asked for while something fills the screen: show the island on top until you're done with it.
+function Show-OverFullscreen {
+    if (-not $script:fs.active) { return }
+    $script:fs.opened = $true
+    Set-Stepped $form 'island' $false
+}
+
 function Open-Island {
+    Show-OverFullscreen
     if (-not $form.Visible) { $form.Show() }
     $form.Activate()
     Send-ToPage 'toggle' 'null'
@@ -570,6 +663,7 @@ $menu.add_Opening({
         $startupItem.Checked = Test-Path $startupLink
         $hideItem.Checked = -not $form.Visible
         $sideItem.Checked = $script:side.on
+        $sideItem.Visible = $script:ai.feature
     })
 $tray.ContextMenuStrip = $menu
 $tray.add_MouseClick({ param($s, $e) if ($e.Button -eq 'Left') { Open-Island } })
