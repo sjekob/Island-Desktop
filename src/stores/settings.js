@@ -41,6 +41,8 @@ const defaults = () => ({
   hidden: false,
   autoHide: false,
   tokenPill: 'active',
+  aiLive: true, // ask Claude Code for the current plan limits
+  sideLimit: 'five', // which plan limit the side ring shows: 'five' (5-hour) or 'week'
   aiOn: true, // false: no AI tab, side bar, alerts or log reading at all
   sideDock: true,
   sideHidden: false,
@@ -82,6 +84,7 @@ function loadSettings() {
   if (!ACCENTS.some((a) => a.id === s.accent)) s.accent = 'iris'
   if (!TOKEN_PILL.some((t) => t.id === s.tokenPill)) s.tokenPill = 'active'
   s.aiBudget = Math.min(100000, Math.max(0, Number(s.aiBudget) || 0))
+  if (s.sideLimit !== 'week') s.sideLimit = 'five'
   if (s.sideEdge !== 'left') s.sideEdge = 'right'
   s.sidePos = Number.isFinite(s.sidePos) ? Math.min(1, Math.max(0, s.sidePos)) : 0.5
   s.glassTint = Math.min(92, Math.max(35, Number(s.glassTint) || 80))
@@ -89,6 +92,11 @@ function loadSettings() {
 }
 
 /** True in the AI side bar's own little window. */
+export const LIMIT_CHOICES = [
+  { id: 'five', title: '5-hour limit', short: '5h' },
+  { id: 'week', title: 'Weekly limit', short: 'wk' },
+]
+
 export const isSideView = typeof location !== 'undefined' && new URLSearchParams(location.search).get('view') === 'side'
 
 export const settings = reactive(loadSettings())

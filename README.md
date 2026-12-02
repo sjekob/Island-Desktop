@@ -16,10 +16,11 @@ A personal Dynamic Island–style hub that runs in the browser. It's free to hos
 
 ## AI tokens
 - **Don't use AI?** Settings → AI tokens → untick **Track AI tokens**. The AI tab, side bar, pill count and alerts disappear, Island stops reading AI logs and deletes its saved totals.
-- **Daily budget:** set one in millions of tokens and the island tells you at 80% and 100%; the ring turns amber, then red. With several tools the budget covers them together. Without a budget, a ring compares today with that tool's busiest day this week.
+- **Daily budget:** set one in millions of tokens and the island tells you at 80% and 100%; the ring turns amber, then red. With several tools the budget covers them together. Plan limits, where a tool reports them, take the ring's place.
 - **Estimated cost:** what the Claude tokens would cost at Anthropic's API prices (as of 3 December 2026, in `desktop/ai-watch.ps1`). It's an estimate, not your bill; a subscription doesn't charge per token. Models without a listed price, including Codex and Gemini, are left out.
-- **Real plan limits:** Island shows the 5-hour and weekly figures Claude Code last saved in `%USERPROFILE%\.claude.json`. Claude Code doesn't refresh them after every reply, so a figure read before your latest reply is shown as "≥" with the time it was read, and doesn't drive the ring. This is an internal Claude Code file that could change in an update.
-- **Fresher limits (optional):** Claude Code also passes them to its status line, which is part of Claude Code in a terminal. To use that, add this to `%USERPROFILE%\.claude\settings.json`, with your user name and forward slashes (it replaces any status line you already have):
+- **Plan limits, live:** every few minutes Island runs Claude Code's own `/usage` command in the background (every 2 minutes while Claude is working, otherwise every 15) and shows the 5-hour and weekly figures. Claude Code asks Anthropic with your sign-in, which Island never reads. It makes no model call, so it costs no tokens, and runs in safe mode without your plugins or hooks. Turn it off under Settings → AI tokens → **Live Claude plan limits**; Island then shows the copy Claude Code last saved in `%USERPROFILE%\.claude.json`, marked "≥" with its time when it is older than your latest reply. Both rely on Claude Code details that an update could change.
+- **Side ring:** choose the **5-hour limit** or the **weekly limit** in Settings or in the AI tab. The ring is labelled `5h` or `wk`. Tools that report no limit show today's token count (or the percentage of your daily budget).
+- **Status line (optional):** Claude Code in a terminal also passes the limits to its status line. To use that, add this to `%USERPROFILE%\.claude\settings.json`, with your user name and forward slashes (it replaces any status line you already have):
 
   ```json
   "statusLine": {

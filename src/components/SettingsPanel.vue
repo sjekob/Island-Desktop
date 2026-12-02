@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import { WIDGETS } from '../widgets'
-import { settings, LAYOUTS, THEMES, ACCENTS, TOKEN_PILL } from '../stores/settings'
+import { settings, LAYOUTS, THEMES, ACCENTS, TOKEN_PILL, LIMIT_CHOICES } from '../stores/settings'
 import { media } from '../stores/media'
 import { ai, totals, formatTokens } from '../stores/ai'
 import { desktop } from '../lib/desktop'
@@ -139,6 +139,10 @@ function eraseEverything() {
             />
             <span class="muted">million tokens</span>
           </div>
+          <label class="check"><input v-model="settings.aiLive" type="checkbox" /> Live Claude plan limits</label>
+          <p class="muted tiny">
+            Asks Claude Code for its <code>/usage</code> figures every few minutes. It uses no tokens.
+          </p>
           <label v-if="settings.aiBudget" class="check">
             <input v-model="settings.aiAlerts" type="checkbox" /> Tell me at 80% and 100%
           </label>
@@ -152,6 +156,12 @@ function eraseEverything() {
           <template v-if="settings.sideDock">
             <label class="check">
               <input v-model="settings.sideHidden" type="checkbox" /> Tuck the side bar into the edge (Ctrl + Alt + A)
+            </label>
+            <label class="row gap-sm small">
+              <span>Ring shows</span>
+              <select v-model="settings.sideLimit" class="input pick">
+                <option v-for="c in LIMIT_CHOICES" :key="c.id" :value="c.id">{{ c.title }}</option>
+              </select>
             </label>
             <label class="check"><input v-model="settings.sideBrandColors" type="checkbox" /> Give each AI its own ring colour</label>
             <div class="row gap-sm small">

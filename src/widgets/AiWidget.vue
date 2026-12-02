@@ -1,8 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue'
 import Icon from '../components/Icon.vue'
-import { ai, usedSources, combine, formatTokens, formatCost, isBusy, budgetPercent } from '../stores/ai'
-import { settings } from '../stores/settings'
+import { ai, usedSources, combine, formatTokens, formatCost, isBusy, isOpen, budgetPercent } from '../stores/ai'
+import { settings, LIMIT_CHOICES } from '../stores/settings'
+import { desktop } from '../lib/desktop'
 import { useNow, formatDate, formatTime } from '../lib/time'
 
 const now = useNow()
@@ -54,6 +55,7 @@ const cost = computed(() => {
 
 // ---- Plan limits and budget ----
 const resets = (at) => {
+  if (!at) return 'no window running'
   const date = new Date(at)
   const time = formatTime(date, { h24: settings.use24h })
   return at - now.value < 20 * 3600_000 ? time : `${formatDate(date, { weekday: 'short' })} ${time}`
@@ -67,19 +69,21 @@ const when = (at) => {
 
 const meters = computed(() => {
   const list = shown.value.limits
-    .filter((l) => l.resetsAt > now.value)
+    .filter(isOpen)
     .map((l) => ({
       key: l.source + l.label,
       label: usedSources.value.length > 1 ? `${l.source} ${l.label.toLowerCase()}` : l.label,
       percent: Math.round(l.used),
       atLeast: l.behind,
-      note: l.behind ? `as of ${when(l.seenAt)} · resets ${resets(l.resetsAt)}` : `resets ${resets(l.resetsAt)}`,
+      note: [l.behind ? `as of ${when(l.seenAt)}` : '', l.resetsAt ? `resets ${resets(l.resetsAt)}` : resets(0)].filter(Boolean).join(' · '),
     }))
   if (budgetPercent.value != null && picked.value === 'all') {
     list.push({ key: 'budget', label: 'Daily budget', percent: budgetPercent.value, note: `of ${formatTokens(settings.aiBudget * 1e6)} tokens` })
   }
   return list.map((m) => ({ ...m, level: m.percent >= 100 ? 'over' : m.percent >= 80 ? 'near' : '' }))
 })
+
+const canPickRing = computed(() => !!desktop?.sideShape && settings.sideDock && shown.value.limits.some(isOpen))
 
 // ---- Projects ----
 const allProjects = ref(false)
@@ -122,7 +126,7 @@ const busiest = computed(() => Math.max(1, ...projects.value.map((p) => p.week))
           <span class="muted tiny">{{ shown.today.replies }} replies<template v-if="lastSeen"> · last {{ lastSeen }}</template></span>
         </div>
         <div class="card ai-stat">
-          <span class="muted tiny">Last 5 hours</span>
+          <span class="muted tiny">{{ shown.windowFrom ? 'This 5-hour window' : 'Last 5 hours' }}</span>
           <strong class="ai-big" :title="exact(shown.window.total)">{{ formatTokens(shown.window.total) }}</strong>
           <span class="muted tiny">{{ formatTokens(shown.window.output) }} written by the AI</span>
         </div>
@@ -135,6 +139,20 @@ const busiest = computed(() => Math.max(1, ...projects.value.map((p) => p.week))
             <span><b>{{ m.atLeast ? '≥ ' : '' }}{{ m.percent }}%</b> <span class="muted">{{ m.note }}</span></span>
           </span>
           <span class="ai-track"><span :style="{ width: Math.min(100, m.percent) + '%' }" /></span>
+        </div>
+        <div v-if="canPickRing" class="chips tiny" role="group" aria-label="Side bar ring shows">
+          <span class="muted">Side ring shows</span>
+          <button
+            v-for="c in LIMIT_CHOICES"
+            :key="c.id"
+            type="button"
+            class="chip"
+            :class="{ on: settings.sideLimit === c.id }"
+            :aria-pressed="settings.sideLimit === c.id"
+            @click="settings.sideLimit = c.id"
+          >
+            {{ c.title }}
+          </button>
         </div>
       </div>
 

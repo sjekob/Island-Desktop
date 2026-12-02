@@ -2299,6 +2299,13 @@ html.side-view body {
   font-variant-numeric: tabular-nums;
 }
 
+.side-label small {
+  margin-right: 2px;
+  font-size: 8.5px;
+  font-weight: 500;
+  opacity: 0.6;
+}
+
 .side-item.near .side-label,
 .side-item.over .side-label {
   color: var(--ring);

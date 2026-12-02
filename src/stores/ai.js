@@ -1,5 +1,5 @@
 import { computed, reactive, watch } from 'vue'
-import { settings, isSideView } from './settings'
+import { settings, isSideView, LIMIT_CHOICES } from './settings'
 import { notify } from './inbox'
 import { useNow } from '../lib/time'
 import { load, save } from '../lib/storage'
@@ -51,6 +51,8 @@ export function combine(sources) {
     projects: mergeProjects(sources),
     limits: sources.flatMap((s) => (s.limits ?? []).map((l) => ({ ...l, source: s.name, behind: isBehind(l, s.lastAt) }))),
     lastAt: Math.max(0, ...sources.map((s) => s.lastAt || 0)),
+    // Where the 5-hour count starts, when it is a real plan window of the one tool shown.
+    windowFrom: sources.length === 1 ? sources[0].windowFrom || 0 : 0,
     context: newest?.context ?? null,
     contextFrom: newest?.name ?? '',
   }
@@ -92,32 +94,43 @@ export const budgetPercent = computed(() =>
 /** A plan limit read before the tool's latest reply: the real figure can only be the same or higher. */
 export const isBehind = (limit, lastAt) => lastAt > limit.seenAt + 10 * 60_000
 
+/** A limit still worth showing: its window is running, or none has started yet. */
+export const isOpen = (limit) => !limit.resetsAt || limit.resetsAt > now.value
+
+const limitLine = (l, lastAt) => `${l.label}: ${isBehind(l, lastAt) ? 'at least ' : ''}${Math.round(l.used)}% used`
+
 /**
- * How full a source's ring is. Your plan's real limit when the tool tells us, otherwise today against your
- * daily budget, or against its busiest day this week.
+ * How full a source's ring is. For a tool that reports its plan limits, the one you chose (5-hour or
+ * weekly). Otherwise today against your daily budget, or against its busiest day this week.
+ * `label` goes under the ring; `tag` names the limit it belongs to.
  */
 export function usageOf(source) {
   const today = Number(source?.today?.total) || 0
-  const open = (source?.limits ?? []).filter((l) => l.resetsAt > now.value)
-  const limit = open.find((l) => !isBehind(l, source.lastAt))
-  // An out-of-date limit doesn't drive the ring, but it is still worth knowing.
-  const older = limit ? '' : open.map((l) => `\nAt least ${Math.round(l.used)}% of your ${l.label.toLowerCase()} used`).join('')
-  if (limit) {
+  const tokens = `${formatTokens(today)} tokens today`
+  const open = (source?.limits ?? []).filter(isOpen)
+  if (open.length) {
+    const choice = LIMIT_CHOICES.find((c) => c.id === settings.sideLimit) ?? LIMIT_CHOICES[0]
+    const lines = [...open.map((l) => limitLine(l, source.lastAt)), tokens].join('\n')
+    const limit = open.find((l) => l.id === choice.id)
+    if (!limit) return { percent: null, level: 0, tag: choice.short, label: '–', text: `No ${choice.title.toLowerCase()} reading yet\n${lines}` }
     const percent = Math.round(limit.used)
-    return { percent, level: levelOf(percent), text: `${percent}% of your ${limit.label.toLowerCase()} used\n${formatTokens(today)} tokens today` }
+    // An older reading can only have gone up since.
+    const label = `${isBehind(limit, source.lastAt) ? '≥' : ''}${percent}%`
+    return { percent, level: levelOf(percent), tag: choice.short, label, text: lines }
   }
-  const peak = Math.max(0, ...(source?.days ?? []))
   const budget = settings.aiBudget * 1e6
+  if (budget) {
+    const percent = Math.round((100 * today) / budget)
+    // The budget is shared by all tools, so the warning colour follows the total.
+    const shared = usedSources.value.length > 1 ? `\nAll tools together: ${budgetPercent.value}% of the budget` : ''
+    return { percent, level: levelOf(budgetPercent.value), tag: '', label: `${percent}%`, text: `${tokens}, ${percent}% of your ${formatTokens(budget)} daily budget${shared}` }
+  }
+  // No limit and no budget: show the count itself, and let the ring compare it with the busiest day.
+  const peak = Math.max(0, ...(source?.days ?? []))
   // On the very first read the older days are still missing, so there is nothing fair to compare with yet.
-  if (!budget && ai.scanning) return { percent: null, level: 0, text: `${formatTokens(today)} tokens today\nStill reading older logs…${older}` }
-  const full = budget || peak
-  if (!full) return { percent: null, level: 0, text: `No tokens recorded in the last 7 days${older}` }
-  const percent = Math.round((100 * today) / full)
-  const against = budget ? `your ${formatTokens(budget)} daily budget` : 'your busiest day this week'
-  // The budget is shared by all tools, so the warning colour follows the total.
-  const level = budget ? levelOf(budgetPercent.value) : 0
-  const shared = budget && usedSources.value.length > 1 ? `\nAll tools together: ${budgetPercent.value}% of the budget` : ''
-  return { percent, level, text: `${formatTokens(today)} tokens today, ${percent}% of ${against}${shared}${older}` }
+  const percent = !ai.scanning && peak ? Math.round((100 * today) / peak) : null
+  const against = percent == null ? '' : `, ${percent}% of your busiest day this week`
+  return { percent, level: 0, tag: '', label: formatTokens(today), text: tokens + against + (ai.scanning ? '\nStill reading older logs…' : '') }
 }
 
 // ---- Budget alerts: once at 80% and once at 100%, each day ----
@@ -153,6 +166,12 @@ export function startAiWatch() {
   })
   if (isSideView) return // the island window decides when to read; the side bar just listens
 
+  // Set before reading starts, so a switched-off check never runs.
+  watch(
+    () => settings.aiLive,
+    (on) => desktop.aiLive?.(on),
+    { immediate: true },
+  )
   // Tracking switched off means no log reading at all, and the saved totals are deleted.
   watch(
     () => settings.aiOn,

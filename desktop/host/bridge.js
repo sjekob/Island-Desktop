@@ -40,6 +40,7 @@
     volumeCommand: (id, cmd, value) => send('volume-cmd', { id: String(id), cmd: String(cmd), value: Number(value) || 0 }),
     aiWatch: (on) => send('ai-watch', !!on),
     // Off: the host drops its saved totals and the tray item for the side bar.
+    aiLive: (on) => send('ai-live', !!on),
     aiFeature: (on) => send('ai-feature', !!on),
     // Step aside while a game or video fills the screen.
     fullscreenHide: (on) => send('fullscreen-hide', !!on),

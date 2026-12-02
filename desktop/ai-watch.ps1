@@ -3,11 +3,12 @@
 #   Codex CLI    %USERPROFILE%\.codex\sessions       (or CODEX_HOME)
 #   Gemini CLI   %USERPROFILE%\.gemini\tmp\*\chats
 #   Antigravity  %USERPROFILE%\.gemini\antigravity*\brain
-# Your Claude plan limits come from the copy Claude Code keeps in %USERPROFILE%\.claude.json (only the
-# percentages and reset times are read from it), or from claude-limits.ps1 if you set that up.
+# Your Claude plan limits come live from Claude Code's own /usage command (no model call, no tokens), from the
+# copy it keeps in %USERPROFILE%\.claude.json (only the percentages and reset times are read from it), or from
+# claude-limits.ps1 if you set that up.
 # Prints one JSON line whenever the numbers change. Only counts, model names, times and the names of the
-# folders you worked in leave this script: never prompts, replies or file contents. Nothing is sent over
-# the network.
+# folders you worked in leave this script: never prompts, replies or file contents. This script itself
+# sends nothing over the network; for live limits, Claude Code asks Anthropic as it does when you type /usage.
 #   -Once       print the current totals and exit
 #   -DataDir    where to keep the saved totals (so the next start is quick) and to look for plan limits
 param([switch]$Once, [string]$DataDir = '')
@@ -28,6 +29,9 @@ $antigravityRoots = @('antigravity', 'antigravity-ide', 'antigravity-backup' | F
 $claudeConfig = Join-Path $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { $userHome }) '.claude.json'
 $cacheFile = if ($DataDir) { Join-Path $DataDir 'ai-cache.tsv' } else { '' }
 $limitsFile = if ($DataDir) { Join-Path $DataDir 'claude-limits.json' } else { '' }
+$liveOffFile = if ($DataDir) { Join-Path $DataDir 'claude-live.off' } else { '' }
+$liveBlockedFile = if ($DataDir) { Join-Path $DataDir 'claude-live.blocked' } else { '' }
+$script:claudeLast = [DateTime]::MinValue
 $CACHE_HEADER = "island-ai`t2" # change the number whenever the saved shape or the prices change
 
 $providers = @(
@@ -423,10 +427,117 @@ function Get-StatusLimits {
     catch { } # being rewritten right now
 }
 
-# Whichever of the two read each limit most recently.
+# ---------- Live Claude limits ----------
+# Claude Code's own /usage command reports the plan limits as they are now. It runs locally in Claude Code
+# with your sign-in (Island never touches it) and makes no model call, so it costs no tokens. Safe mode keeps
+# plugins, hooks and MCP servers out of it. Switched off by the file claude-live.off.
+$LIVE_ARGUMENTS = '-p /usage --safe-mode --strict-mcp-config --no-chrome --no-session-persistence --max-budget-usd 0.01 --output-format json'
+$script:live = @{ process = $null; output = $null; errors = $null; started = [DateTime]::MinValue; program = $null; failures = 0; list = @() }
+
+function Find-Claude {
+    $found = @(
+        foreach ($editor in '.vscode', '.vscode-insiders', '.cursor', '.windsurf', '.antigravity') {
+            $extensions = Join-Path $userHome "$editor\extensions"
+            if (Test-Path -LiteralPath $extensions) {
+                Get-ChildItem -LiteralPath $extensions -Directory -Filter 'anthropic.claude-code-*' | ForEach-Object { Join-Path $_.FullName 'resources\native-binary\claude.exe' }
+            }
+        }
+        Join-Path $userHome '.local\bin\claude.exe'
+        if ($env:APPDATA) { Join-Path $env:APPDATA 'npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe' }
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Get-Item | Sort-Object LastWriteTimeUtc -Descending
+    if ($found) { @($found)[0] }
+}
+
+# "Dec 3, 7:09am", "Dec 4, 3pm" or "7:09am", in this PC's time.
+function ConvertFrom-ResetText([string]$text) {
+    $text = $text.Trim()
+    $formats = [string[]]@('MMM d, h:mmtt', 'MMM d, htt', 'MMM d \a\t h:mmtt', 'MMM d \a\t htt', 'h:mmtt', 'htt')
+    $parsed = [DateTime]::MinValue
+    if (-not [DateTime]::TryParseExact($text, $formats, $invariant, [Globalization.DateTimeStyles]::AllowWhiteSpaces, [ref]$parsed)) { return $null }
+    $now = [DateTime]::Now
+    if ($text -match '^\d') { if ($parsed -lt $now.AddMinutes(-2)) { $parsed = $parsed.AddDays(1) } }
+    elseif ($parsed -lt $now.AddDays(-2)) { $parsed = $parsed.AddYears(1) }
+    $parsed
+}
+
+function Read-LiveAnswer([string]$output) {
+    try { $answer = $parser.DeserializeObject($output) } catch { return $false }
+    if (-not $answer) { return $false }
+    # Should a version ever hand /usage to a model, never run it again until Claude Code is updated.
+    if ([double]$answer['total_cost_usd'] -gt 0 -or [int]$answer['num_turns'] -gt 0) {
+        [IO.File]::WriteAllText($liveBlockedFile, $script:live.program)
+        return $false
+    }
+    $text = [string]$answer['result']
+    $list = @(
+        foreach ($slot in @(@('Current session', '5-hour limit'), @('Current week \(all models\)', 'Weekly limit'))) {
+            $match = [regex]::Match($text, '(?m)^' + $slot[0] + ':\s*([\d.]+)% used(?:[^\r\n]*?resets\s+([^(\r\n]+))?')
+            if (-not $match.Success) { continue }
+            $resets = if ($match.Groups[2].Success) { ConvertFrom-ResetText $match.Groups[2].Value } else { $null }
+            if ($match.Groups[2].Success -and -not $resets) { continue }
+            @{ label = $slot[1]; used = [double]::Parse($match.Groups[1].Value, $invariant); resets = $resets; seen = [DateTime]::Now }
+        }
+    )
+    if (-not $list.Count) { return $false }
+    $script:live.list = $list
+    $true
+}
+
+function Step-LiveLimits {
+    if (-not $DataDir) { return }
+    $live = $script:live
+    if ($live.process) {
+        if ($live.process.HasExited -and $live.output.IsCompleted) {
+            if (Read-LiveAnswer $live.output.Result) { $live.failures = 0; $script:changed = $true } else { $live.failures++ }
+            $live.process = $null
+        }
+        elseif (([DateTime]::Now - $live.started).TotalSeconds -ge 60) {
+            try { $live.process.Kill() } catch { }
+            $live.process = $null; $live.failures++
+        }
+        return
+    }
+    if (Test-Path -LiteralPath $liveOffFile) {
+        if ($live.list.Count) { $live.list = @(); $script:changed = $true }
+        $live.started = [DateTime]::MinValue
+        return
+    }
+    # Often while Claude is working, now and then otherwise, and right after a limit starts over.
+    $now = [DateTime]::Now
+    $busy = $script:claudeLast -gt $now.AddMinutes(-10)
+    $minutes = if ($live.failures -ge 3) { 60 } elseif ($busy) { 2 } else { 15 }
+    $reset = [bool]($live.list | Where-Object { $_.resets -and $_.resets -le $now -and $_.resets -gt $live.started })
+    if (-not $reset -and ($now - $live.started).TotalMinutes -lt $minutes) { return }
+    $live.started = $now
+    try {
+        if (-not (Test-Path -LiteralPath $claudeConfig)) { return } # Claude Code has never been used here
+        $program = Find-Claude
+        if (-not $program) { return }
+        $live.program = '{0}|{1}' -f $program.FullName, $program.LastWriteTimeUtc.Ticks
+        if ((Test-Path -LiteralPath $liveBlockedFile) -and [IO.File]::ReadAllText($liveBlockedFile) -eq $live.program) { return }
+        $folder = Join-Path $DataDir 'claude-usage'
+        $null = [IO.Directory]::CreateDirectory($folder)
+        $info = New-Object System.Diagnostics.ProcessStartInfo $program.FullName
+        $info.Arguments = $LIVE_ARGUMENTS
+        $info.WorkingDirectory = $folder
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $info.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $live.process = [System.Diagnostics.Process]::Start($info)
+        $live.process.StandardInput.Close()
+        $live.output = $live.process.StandardOutput.ReadToEndAsync()
+        $live.errors = $live.process.StandardError.ReadToEndAsync()
+    }
+    catch { $live.process = $null; $live.failures++ }
+}
+
+# Whichever source read each limit most recently.
 function Get-ClaudeLimits {
     $newest = @{}
-    foreach ($limit in @(Get-ConfigLimits) + @(Get-StatusLimits)) {
+    foreach ($limit in @(Get-ConfigLimits) + @(Get-StatusLimits) + @($script:live.list)) {
         if ($limit -and (-not $newest[$limit.label] -or $limit.seen -gt $newest[$limit.label].seen)) { $newest[$limit.label] = $limit }
     }
     $newest.Values
@@ -435,9 +546,15 @@ function Get-ClaudeLimits {
 function Get-Limits([string]$id) {
     $list = if ($id -eq 'claude') { @(Get-ClaudeLimits) } else { @($limits.Values | Where-Object { $_.provider -eq $id }) }
     $now = [DateTime]::Now
-    # A limit whose window has since reset says nothing any more.
-    $list | Where-Object { $_.resets -gt $now } | Sort-Object { $_.resets } | ForEach-Object {
-        @{ label = $_.label; used = [Math]::Round($_.used, 1); resetsAt = Get-Milliseconds $_.resets; seenAt = Get-Milliseconds $_.seen }
+    # A limit whose window has since reset says nothing any more. No reset time means no window is running.
+    $list | Where-Object { -not $_.resets -or $_.resets -gt $now } | Sort-Object { $_.label } | ForEach-Object {
+        @{
+            id       = if ($_.label -like '5-hour*') { 'five' } elseif ($_.label -like 'Week*' -or $_.label -like '7-day*') { 'week' } else { '' }
+            label    = $_.label
+            used     = [Math]::Round($_.used, 1)
+            resetsAt = if ($_.resets) { Get-Milliseconds $_.resets } else { 0 }
+            seenAt   = Get-Milliseconds $_.seen
+        }
     }
 }
 
@@ -458,6 +575,9 @@ function Get-Report([bool]$scanning) {
     $today = [DateTime]::Today
     $window = [DateTime]::Now.AddHours(-5)
     $stale = New-Object System.Collections.ArrayList
+    # Claude's 5-hour limit runs in fixed windows; when the current one is known, count that one.
+    $session = @(Get-Limits 'claude') | Where-Object { $_.id -eq 'five' -and $_.resetsAt -gt 0 } | Select-Object -First 1
+    $sessionFrom = if ($session) { [DateTimeOffset]::FromUnixTimeMilliseconds($session.resetsAt).LocalDateTime.AddHours(-5) } else { $null }
     $byProvider = @{}
     foreach ($provider in $providers) {
         $byProvider[$provider.id] = @{ today = New-Total; window = New-Total; week = New-Total; days = [long[]]::new(7); models = @{}; projects = @{}; last = [DateTime]::MinValue }
@@ -470,7 +590,8 @@ function Get-Report([bool]$scanning) {
         $sum = $r.input + $r.output + $r.cacheRead + $r.cacheWrite
         if ($age -ge 0) { $p.days[6 - $age] += $sum }
         if ($r.time -gt $p.last) { $p.last = $r.time }
-        if ($r.time -ge $window) { Add-To $p.window $r }
+        $from = if ($r.provider -eq 'claude' -and $sessionFrom) { $sessionFrom } else { $window }
+        if ($r.time -ge $from) { Add-To $p.window $r }
         Add-To $p.week $r
         $project = $null
         if ($r.project) {
@@ -490,6 +611,7 @@ function Get-Report([bool]$scanning) {
         }
     }
     foreach ($key in $stale) { $records.Remove($key) }
+    $script:claudeLast = $byProvider['claude'].last
 
     $list = New-Object System.Collections.ArrayList
     foreach ($provider in $providers) {
@@ -507,6 +629,7 @@ function Get-Report([bool]$scanning) {
                 found    = [bool]($provider.roots | Where-Object { Test-Path -LiteralPath $_ })
                 today    = $p.today
                 window   = $p.window
+                windowFrom = if ($provider.id -eq 'claude' -and $sessionFrom) { Get-Milliseconds $sessionFrom } else { 0 }
                 week     = $p.week
                 days     = @($p.days)
                 models   = $models
@@ -547,6 +670,7 @@ $limitsStamp = $null
 
 while ($true) {
     try { Update-Records } catch { }
+    try { Step-LiveLimits } catch { }
     if ($limitsFile -and (Test-Path -LiteralPath $limitsFile)) {
         $stamp = (Get-Item -LiteralPath $limitsFile).LastWriteTimeUtc.Ticks
         if ($stamp -ne $limitsStamp) { $limitsStamp = $stamp; $script:changed = $true }

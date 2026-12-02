@@ -21,7 +21,8 @@ USING IT
   world clocks, timer length and more.
 - AI tokens: if you use Claude Code, Antigravity, Codex CLI or Gemini CLI, Island counts your
   tokens and shows them in a small bar at the edge of the screen (drag it where
-  you like). Don't use AI? Settings > AI tokens > untick "Track AI tokens".
+  you like). The Claude ring shows your 5-hour or weekly limit; choose which in
+  Settings. Don't use AI? Settings > AI tokens > untick "Track AI tokens".
 - Island steps aside while a game or video fills the screen.
 
 UNINSTALL
@@ -31,7 +32,9 @@ Start menu > "Uninstall Island", or run "Uninstall Island.cmd" in
 PRIVACY
 Everything stays on your PC. Notes, settings and clipboard history are stored in
 %LOCALAPPDATA%\Island. For AI tokens, only counts, model names, times and project
-folder names are kept, never your prompts or the replies. Nothing is sent anywhere.
+folder names are kept, never your prompts or the replies. Island sends nothing
+anywhere. For live Claude limits it asks your Claude Code to run its /usage
+command, which contacts Anthropic; turn that off under Settings > AI tokens.
 
 HOW IT RUNS
 Island uses only parts Microsoft signs: Windows PowerShell, Windows Forms and the

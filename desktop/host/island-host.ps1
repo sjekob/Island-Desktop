@@ -272,6 +272,12 @@ function Receive-FromPage([string]$json) {
                 catch { Write-Log "volume: $_" }
             }
         }
+        'ai-live' {
+            # The scanner looks for this file before asking Claude Code for the live limits.
+            $off = Join-Path $dataDir 'claude-live.off'
+            if (-not [bool]$msg.data) { [IO.File]::WriteAllText($off, '') }
+            elseif (Test-Path -LiteralPath $off) { Remove-Item -LiteralPath $off -Force }
+        }
         'ai-watch' {
             $script:ai.wanted = [bool]$msg.data
             if (-not $script:ai.wanted) { Stop-Watcher $script:ai; $script:ai.last = $null }

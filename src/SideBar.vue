@@ -33,7 +33,8 @@ const items = computed(() => {
       id: s.id,
       busy: isBusy(s.lastAt),
       ...(LOOK[s.id] ?? LOOK.claude),
-      label: use.percent == null ? '–' : `${use.percent}%`,
+      label: use.label,
+      tag: use.tag,
       fill: Math.min(100, use.percent ?? 0),
       level: ['', 'near', 'over'][use.level],
       title: `${s.name}\n${use.text}\nClick for details, drag to move`,
@@ -153,7 +154,7 @@ function open(id) {
                 <svg x="9" y="9" width="14" height="14" viewBox="0 0 24 24" class="glyph" v-html="item.glyph" />
               </svg>
             </span>
-            <span class="side-label">{{ item.label }}</span>
+            <span class="side-label"><small v-if="item.tag">{{ item.tag }}</small>{{ item.label }}</span>
             <span class="sr-only">{{ today(item) }} tokens today</span>
           </button>
         </li>
