@@ -8,7 +8,7 @@ Write-Host ''
 Write-Host '  Uninstalling Island...' -ForegroundColor White
 
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -match 'island-host\.ps1|media-watch\.ps1' } |
+    Where-Object { $_.CommandLine -match 'island-host\.ps1|media-watch\.ps1|ai-watch\.ps1' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 800
 

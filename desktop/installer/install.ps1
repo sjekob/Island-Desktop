@@ -28,7 +28,7 @@ if (-not $webview2) {
 
 # 2. Close a running copy so files can be replaced
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -match 'island-host\.ps1|media-watch\.ps1' } |
+    Where-Object { $_.CommandLine -match 'island-host\.ps1|media-watch\.ps1|ai-watch\.ps1' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 800
 
@@ -36,7 +36,7 @@ Start-Sleep -Milliseconds 800
 Say "  Installing to $dest"
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 $null = New-Item -ItemType Directory -Force $dest
-foreach ($item in 'app', 'host', 'media-common.ps1', 'media-watch.ps1', 'island.ico', 'uninstall.ps1', 'Uninstall Island.cmd', 'README.txt') {
+foreach ($item in 'app', 'host', 'media-common.ps1', 'media-watch.ps1', 'audio.ps1', 'ai-watch.ps1', 'island.ico', 'uninstall.ps1', 'Uninstall Island.cmd', 'README.txt') {
     Copy-Item -Recurse -Force (Join-Path $source $item) $dest
 }
 # Files from the internet are marked by Windows; this copy is trusted now.

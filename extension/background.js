@@ -5,7 +5,7 @@ const MEDIA_URLS = [
   'https://open.spotify.com/*',
   'https://soundcloud.com/*',
 ]
-const ALLOWED_COMMANDS = new Set(['toggle', 'next', 'prev', 'seek', 'focus'])
+const ALLOWED_COMMANDS = new Set(['toggle', 'next', 'prev', 'seek', 'volume', 'mute', 'focus'])
 
 const states = new Map() // tabId -> state
 const islandPorts = new Set()

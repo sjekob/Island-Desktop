@@ -6,6 +6,9 @@
   - The window is cut to the island's exact shape, so clicks around it go to the apps underneath.
   - Shows the same island page as the website, from ..\..\dist (run "npm run build" in island\web after changes).
   - Music from any app (media-watch.ps1), full clipboard history, tray icon.
+  - Volume mixer (audio.ps1), AI token counts (ai-watch.ps1) and the see-through Glass theme.
+  - AI side bar on the right edge of the screen (sidebar.ps1); Ctrl+Alt+A tucks it away.
+  - Ctrl+Alt+Space (or Ctrl+Alt+I if that is taken) opens the island; Ctrl+Alt+H hides or brings it back.
 
   Start it with the Island shortcut, or:
     conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "<this file>"
@@ -41,7 +44,9 @@ try {
         @('SetProcessDpiAwarenessContext', [bool], [Type[]]@([IntPtr])),
         @('GetWindowLong', [int], [Type[]]@([IntPtr], [int])),
         @('SetWindowLong', [int], [Type[]]@([IntPtr], [int], [int])),
-        @('SetWindowPos', [bool], [Type[]]@([IntPtr], [IntPtr], [int], [int], [int], [int], [uint32]))
+        @('SetWindowPos', [bool], [Type[]]@([IntPtr], [IntPtr], [int], [int], [int], [int], [uint32])),
+        @('RegisterHotKey', [bool], [Type[]]@([IntPtr], [int], [uint32], [uint32])),
+        @('SetWindowCompositionAttribute', [int], [Type[]]@([IntPtr], [IntPtr]))
     )
     foreach ($sig in $signatures) {
         $method = $builder.DefinePInvokeMethod($sig[0], 'user32.dll',
@@ -58,6 +63,9 @@ catch { Write-Log "Windows helpers unavailable: $_" }
 # ---------- Libraries ----------
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
+$script:hasAudio = $false
+try { . (Join-Path $desktopDir 'audio.ps1'); $script:hasAudio = $true }
+catch { Write-Log "volume mixer unavailable: $_" }
 $webviewDir = Join-Path $here 'webview2'
 Add-Type -Path (Join-Path $webviewDir 'Microsoft.Web.WebView2.Core.dll')
 Add-Type -Path (Join-Path $webviewDir 'Microsoft.Web.WebView2.WinForms.dll')
@@ -69,11 +77,12 @@ if (-not (Test-Path (Join-Path $dist 'index.html'))) {
 }
 
 # ---------- Window ----------
-$WIDTH = 540   # page pixels; big enough for the expanded panel (520 x 380)
-$HEIGHT = 400
-$TOP = 6       # gap above the island
+$WIDTH = 580   # page pixels; big enough for the expanded panel (560 x 450)
+$HEIGHT = 470
 $script:scale = 1.0
-$script:current = @{ w = 172.0; h = 38.0 }
+$script:current = @{ w = 172.0; h = 38.0; r = 19.0; top = 6.0 } # r = corner radius, top = gap above the island
+$script:glass = $false
+$script:watchVolume = $false
 $script:anim = $null
 
 $form = New-Object System.Windows.Forms.Form
@@ -86,11 +95,13 @@ $form.BackColor = [System.Drawing.Color]::Black
 
 function Set-IslandShape([double]$w, [double]$h) {
     $s = $script:scale
+    $corner = $script:current.r
+    $gap = $script:current.top
     $width = [Math]::Max(2, [int][Math]::Round($w * $s))
     $height = [Math]::Max(2, [int][Math]::Round($h * $s))
     $x = [int](($form.ClientSize.Width - $width) / 2)
-    $y = [int]($TOP * $s)
-    $d = [int][Math]::Max(2, 2 * [Math]::Min($height / 2, 28 * $s))
+    $y = [int]($gap * $s)
+    $d = [int][Math]::Max(2, 2 * [Math]::Min($height / 2, $corner * $s))
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
     $path.AddArc($x, $y, $d, $d, 180, 90)
     $path.AddArc($x + $width - $d, $y, $d, $d, 270, 90)
@@ -131,7 +142,8 @@ $animTimer.add_Tick({
             # Never smaller than either end while moving, so nothing gets clipped mid-animation.
             $w = $a.fromW + ($a.toW - $a.fromW) * $e
             $h = $a.fromH + ($a.toH - $a.fromH) * $e
-            $script:current = @{ w = $w; h = $h }
+            $script:current.w = $w
+            $script:current.h = $h
             Set-IslandShape ([Math]::Max($w, [Math]::Min($a.fromW, $a.toW))) ([Math]::Max($h, [Math]::Min($a.fromH, $a.toH)))
             if ($t -ge 1) { $script:anim = $null; $animTimer.Stop(); Set-IslandShape $a.toW $a.toH }
         }
@@ -146,6 +158,7 @@ $form.add_HandleCreated({
                 $null = $script:Native::SetWindowLong($form.Handle, -20, ($ex -bor 0x80))
             }
             Update-Placement
+            Register-Hotkeys
         }
         catch { Write-Log "handle: $_" }
     })
@@ -170,6 +183,44 @@ function Send-ToPage([string]$type, [string]$dataJson) {
     catch { Write-Log "send: $_" }
 }
 
+# Let the windows behind show through wherever the page is see-through. Returns $false if Windows refuses.
+function Set-WindowSeeThrough($window, $view, [bool]$on) {
+    if (-not $script:Native) { return $false }
+    $marshal = [Runtime.InteropServices.Marshal]
+    $accent = $marshal::AllocHGlobal(16)
+    $data = $marshal::AllocHGlobal(3 * [IntPtr]::Size)
+    try {
+        $state = if ($on) { 2 } else { 0 }           # 2 = per-pixel see-through
+        $marshal::WriteInt32($accent, 0, $state)
+        $marshal::WriteInt32($accent, 4, 2)
+        $marshal::WriteInt32($accent, 8, 0x01000000) # practically clear; the page adds the tint
+        $marshal::WriteInt32($accent, 12, 0)
+        $marshal::WriteIntPtr($data, 0, [IntPtr]::new(19)) # "accent policy"
+        $marshal::WriteIntPtr($data, [IntPtr]::Size, $accent)
+        $marshal::WriteIntPtr($data, 2 * [IntPtr]::Size, [IntPtr]::new(16))
+        if ($script:Native::SetWindowCompositionAttribute($window.Handle, $data) -eq 0) { Write-Log 'see-through: Windows refused'; return $false }
+        $view.DefaultBackgroundColor = if ($on) { [System.Drawing.Color]::Transparent } else { [System.Drawing.Color]::Black }
+        $window.Invalidate()
+        $true
+    }
+    finally { $marshal::FreeHGlobal($data); $marshal::FreeHGlobal($accent) }
+}
+
+# The Glass theme.
+function Set-Glass([bool]$on) {
+    if ($script:glass -eq $on) { return }
+    if (Set-WindowSeeThrough $form $webview $on) { $script:glass = $on }
+}
+
+function Send-Volume {
+    if (-not $script:hasAudio) { Send-ToPage 'volume' '{"error":"The volume mixer could not start. See host.log."}'; return }
+    try { Send-ToPage 'volume' (ConvertTo-Json -InputObject (Get-AudioState) -Compress -Depth 4) }
+    catch {
+        Write-Log "volume: $_"
+        Send-ToPage 'volume' '{"error":"Windows has no sound device Island can control right now."}'
+    }
+}
+
 $allowedCommands = @('toggle', 'next', 'prev', 'seek')
 function Receive-FromPage([string]$json) {
     $msg = $json | ConvertFrom-Json
@@ -183,7 +234,26 @@ function Receive-FromPage([string]$json) {
                 $script:scaleFromPage = $true
                 Update-Placement
             }
+            if ($msg.data.r -gt 0) { $script:current.r = [double]$msg.data.r }
+            if ($null -ne $msg.data.top) { $script:current.top = [double]$msg.data.top }
             Start-ShapeAnimation ([double]$msg.data.w) ([double]$msg.data.h)
+        }
+        'glass' { Set-Glass ([bool]$msg.data) }
+        'side' { Set-SideBar ([bool]$msg.data) }
+        'volume-watch' {
+            $script:watchVolume = [bool]$msg.data
+            if ($script:watchVolume) { Send-Volume }
+        }
+        'volume-cmd' {
+            if ($script:hasAudio -and @('volume', 'mute') -contains $msg.data.cmd) {
+                try { Set-AudioValue ([string]$msg.data.id) ([string]$msg.data.cmd) ([double]$msg.data.value) }
+                catch { Write-Log "volume: $_" }
+            }
+        }
+        'ai-watch' {
+            $script:ai.wanted = [bool]$msg.data
+            if (-not $script:ai.wanted) { Stop-Watcher $script:ai; $script:ai.last = $null }
+            elseif ($script:ai.last) { Send-ToPage 'ai' $script:ai.last; Send-ToSide 'ai' $script:ai.last } # the page was reloaded
         }
         'media-cmd' {
             if ($allowedCommands -contains $msg.data.cmd -and $script:media -and -not $script:media.HasExited) {
@@ -232,7 +302,10 @@ $startTimer.add_Tick({
     })
 
 $form.add_Shown({ $null = $webview.EnsureCoreWebView2Async($null) })
-$form.add_Deactivate({ Send-ToPage 'blur' 'null' })
+$script:holdBlur = $false
+$form.add_Deactivate({ if (-not $script:holdBlur) { Send-ToPage 'blur' 'null' } })
+
+. (Join-Path $here 'sidebar.ps1')
 
 # ---------- Music from any app (Spotify, Chrome/YouTube, Edge, Media Player...) ----------
 $script:media = $null
@@ -254,6 +327,89 @@ function Start-Media {
         $script:mediaRead = $script:media.StandardOutput.ReadLineAsync()
     }
     catch { Write-Log "media start: $_"; $script:media = $null; $script:mediaRestartAt = [DateTime]::Now.AddSeconds(30) }
+}
+
+# ---------- AI token counts (only while the page asks for them) ----------
+$script:ai = @{ wanted = $false; process = $null; read = $null; last = $null; retryAt = [DateTime]::MinValue }
+
+function Start-Watcher($watcher, [string]$file) {
+    try {
+        $info = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe'
+        $info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $desktopDir $file)
+        $info.UseShellExecute = $false
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $info.CreateNoWindow = $true
+        $info.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $watcher.process = [System.Diagnostics.Process]::Start($info)
+        $watcher.read = $watcher.process.StandardOutput.ReadLineAsync()
+    }
+    catch { Write-Log "$file start: $_"; $watcher.process = $null; $watcher.retryAt = [DateTime]::Now.AddSeconds(30) }
+}
+
+function Stop-Watcher($watcher) {
+    try { if ($watcher.process -and -not $watcher.process.HasExited) { $watcher.process.Kill() } } catch { }
+    $watcher.process = $null
+    $watcher.read = $null
+}
+
+# ---------- Keyboard shortcuts that work in any app ----------
+# Windows Forms wants a class that watches its messages. PowerShell's own classes can't express that
+# method, so it is built in memory, instruction by instruction (nothing compiled to disk).
+function New-HotkeyFilter {
+    $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly(
+        (New-Object Reflection.AssemblyName 'IslandKeys'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
+    $type = $assembly.DefineDynamicModule('IslandKeys').DefineType('IslandKeys.Filter', 'Public, Class')
+    $type.AddInterfaceImplementation([System.Windows.Forms.IMessageFilter])
+    $queue = $type.DefineField('Pressed', [System.Collections.Queue], 'Public')
+    $message = [System.Windows.Forms.Message]
+    $method = $type.DefineMethod('PreFilterMessage', [Reflection.MethodAttributes]'Public, Virtual',
+        [bool], [Type[]]@($message.MakeByRefType()))
+    $op = [Reflection.Emit.OpCodes]
+    $il = $method.GetILGenerator()
+    $id = $il.DeclareLocal([IntPtr])
+    $other = $il.DefineLabel()
+    # if (message.Msg != WM_HOTKEY) return false
+    $il.Emit($op::Ldarg_1)
+    $il.Emit($op::Call, $message.GetProperty('Msg').GetGetMethod())
+    $il.Emit($op::Ldc_I4, 0x0312)
+    $il.Emit($op::Bne_Un, $other)
+    # Pressed.Enqueue(message.WParam.ToInt32()); return true
+    $il.Emit($op::Ldarg_1)
+    $il.Emit($op::Call, $message.GetProperty('WParam').GetGetMethod())
+    $il.Emit($op::Stloc, $id)
+    $il.Emit($op::Ldarg_0)
+    $il.Emit($op::Ldfld, $queue)
+    $il.Emit($op::Ldloca_S, $id)
+    $il.Emit($op::Call, [IntPtr].GetMethod('ToInt32', [Type[]]@()))
+    $il.Emit($op::Box, [int])
+    $il.Emit($op::Callvirt, [System.Collections.Queue].GetMethod('Enqueue'))
+    $il.Emit($op::Ldc_I4_1)
+    $il.Emit($op::Ret)
+    $il.MarkLabel($other)
+    $il.Emit($op::Ldc_I4_0)
+    $il.Emit($op::Ret)
+    $filter = [Activator]::CreateInstance($type.CreateType())
+    $filter.Pressed = New-Object System.Collections.Queue
+    $filter
+}
+
+$script:hotkeys = $null
+try {
+    $script:hotkeys = New-HotkeyFilter
+    [System.Windows.Forms.Application]::AddMessageFilter($script:hotkeys)
+}
+catch { Write-Log "shortcuts unavailable: $_" }
+
+function Register-Hotkeys {
+    if (-not $script:Native -or -not $script:hotkeys) { return }
+    # 0x4003 = Ctrl + Alt, without auto-repeat
+    if (-not $script:Native::RegisterHotKey($form.Handle, 1, 0x4003, 0x20)) {
+        Write-Log 'Ctrl+Alt+Space is taken by another app; using Ctrl+Alt+I to open the island'
+        if (-not $script:Native::RegisterHotKey($form.Handle, 1, 0x4003, 0x49)) { Write-Log 'Ctrl+Alt+I is taken too' }
+    }
+    if (-not $script:Native::RegisterHotKey($form.Handle, 2, 0x4003, 0x48)) { Write-Log 'Ctrl+Alt+H is taken by another app' }
+    if (-not $script:Native::RegisterHotKey($form.Handle, 3, 0x4003, 0x41)) { Write-Log 'Ctrl+Alt+A is taken by another app' }
 }
 
 # ---------- Background work: music lines, clipboard, staying on top ----------
@@ -280,6 +436,33 @@ $workTimer.add_Tick({
             }
             elseif ([DateTime]::Now -ge $script:mediaRestartAt) { Start-Media }
 
+            # AI tokens
+            if ($script:ai.process) {
+                while ($script:ai.read -and $script:ai.read.IsCompleted) {
+                    $line = $script:ai.read.Result
+                    if ($null -eq $line) {
+                        Stop-Watcher $script:ai
+                        $script:ai.retryAt = [DateTime]::Now.AddSeconds(30)
+                        break
+                    }
+                    if ($line.StartsWith('{')) { $script:ai.last = $line; Send-ToPage 'ai' $line; Send-ToSide 'ai' $line }
+                    $script:ai.read = $script:ai.process.StandardOutput.ReadLineAsync()
+                }
+            }
+            elseif ($script:ai.wanted -and [DateTime]::Now -ge $script:ai.retryAt) { Start-Watcher $script:ai 'ai-watch.ps1' }
+
+            # Keyboard shortcuts
+            while ($script:hotkeys -and $script:hotkeys.Pressed.Count) {
+                switch ($script:hotkeys.Pressed.Dequeue()) {
+                    1 { Open-Island }
+                    2 { if (-not $form.Visible) { $form.Show() } else { Send-ToPage 'hide' 'null' } }
+                    3 { Send-ToPage 'side' '"toggle-hidden"' }
+                }
+            }
+
+            # Volume, while the mixer is on screen
+            if ($script:watchVolume -and $script:tick % 5 -eq 2 -and $form.Visible) { Send-Volume }
+
             # Clipboard, once a second (skips what password managers mark as secret)
             if ($script:tick % 5 -eq 0) {
                 $data = [System.Windows.Forms.Clipboard]::GetDataObject()
@@ -294,6 +477,8 @@ $workTimer.add_Tick({
                     }
                 }
             }
+
+            if ($script:tick % 10 -eq 5) { Update-SideBar }
 
             # Every 2 s: stay above other always-on-top windows; follow screen/scale changes.
             if ($script:tick % 10 -eq 0 -and $form.Visible) {
@@ -347,6 +532,7 @@ function Open-Island {
 function Stop-Island {
     try { $tray.Visible = $false; $tray.Dispose() } catch { }
     try { if ($script:media -and -not $script:media.HasExited) { $script:media.Kill() } } catch { }
+    Stop-Watcher $script:ai
     [System.Windows.Forms.Application]::Exit()
 }
 
@@ -360,6 +546,9 @@ $hideItem = New-Object System.Windows.Forms.ToolStripMenuItem 'Hide island'
 $hideItem.CheckOnClick = $true
 $hideItem.add_Click({ if ($hideItem.Checked) { $form.Hide() } else { $form.Show() } })
 $null = $menu.Items.Add($hideItem)
+$sideItem = New-Object System.Windows.Forms.ToolStripMenuItem 'AI side bar'
+$sideItem.add_Click({ Send-ToPage 'side' '"toggle"' })
+$null = $menu.Items.Add($sideItem)
 $null = $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $startupItem = New-Object System.Windows.Forms.ToolStripMenuItem 'Start with Windows'
 $startupItem.CheckOnClick = $true
@@ -380,6 +569,7 @@ $null = $menu.Items.Add('Quit Island', $null, { Stop-Island })
 $menu.add_Opening({
         $startupItem.Checked = Test-Path $startupLink
         $hideItem.Checked = -not $form.Visible
+        $sideItem.Checked = $script:side.on
     })
 $tray.ContextMenuStrip = $menu
 $tray.add_MouseClick({ param($s, $e) if ($e.Button -eq 'Left') { Open-Island } })
@@ -396,5 +586,6 @@ catch { Write-Log "fatal: $_" }
 finally {
     try { $tray.Dispose() } catch { }
     try { if ($script:media -and -not $script:media.HasExited) { $script:media.Kill() } } catch { }
+    Stop-Watcher $script:ai
     $script:mutex.ReleaseMutex()
 }

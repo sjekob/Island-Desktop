@@ -62,6 +62,11 @@ export function sendCommand(source, cmd, value) {
     source.position = value
     source.sampledAt = Date.now()
   }
+  if (cmd === 'volume') {
+    source.volume = value
+    source.muted = false
+  }
+  if (cmd === 'mute') source.muted = !!value
 }
 
 // ---- Desktop app: every app Windows knows is playing (Spotify, Chrome, Edge, Media Player...) ----

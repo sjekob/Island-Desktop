@@ -25,6 +25,12 @@
     return all.find((el) => !el.paused && el.currentTime > 0) || all.find((el) => el.duration > 0 && el.currentSrc) || null
   }
 
+  function youtubePlayer() {
+    if (site !== 'youtube' && site !== 'ytmusic') return null
+    const player = $('#movie_player')
+    return typeof player?.getVolume === 'function' && typeof player.setVolume === 'function' ? player : null
+  }
+
   function read() {
     // YouTube plays muted previews on the home page; only count real watch pages.
     if (site === 'youtube' && !/^\/(watch|shorts\/|live\/)/.test(location.pathname)) return null
@@ -67,7 +73,19 @@
     }
 
     if (!title && !el) return null
-    return { site, title, artist, album, art, playing: !!playing, position, duration, seekable, url: location.href }
+
+    // Volume as 0-100. YouTube keeps its own, so ask its player; Spotify's isn't reachable.
+    const player = youtubePlayer()
+    let volume = null
+    let muted = false
+    if (player) {
+      volume = Math.round(player.getVolume())
+      muted = player.isMuted()
+    } else if (el && (site === 'soundcloud' || site === 'web')) {
+      volume = Math.round(el.volume * 100)
+      muted = el.muted
+    }
+    return { site, title, artist, album, art, playing: !!playing, position, duration, seekable, volume, muted, url: location.href }
   }
 
   let last = ''
@@ -115,6 +133,22 @@
       if (el) el.currentTime = 0
     }
     if (cmd === 'seek' && el && Number.isFinite(value)) el.currentTime = value
+    if (cmd === 'volume' && Number.isFinite(value)) {
+      const level = Math.min(100, Math.max(0, value))
+      const player = youtubePlayer()
+      if (player) {
+        player.unMute()
+        player.setVolume(level)
+      } else if (el) {
+        el.muted = false
+        el.volume = level / 100
+      }
+    }
+    if (cmd === 'mute') {
+      const player = youtubePlayer()
+      if (player) value ? player.mute() : player.unMute()
+      else if (el) el.muted = !!value
+    }
   }
 
   document.addEventListener('island-media-cmd', (e) => {
@@ -127,7 +161,7 @@
     setTimeout(() => report(true), 300)
   })
 
-  for (const type of ['play', 'pause', 'ended', 'loadedmetadata']) {
+  for (const type of ['play', 'pause', 'ended', 'loadedmetadata', 'volumechange']) {
     document.addEventListener(type, () => setTimeout(() => report(false), 100), true)
   }
   setInterval(() => report(false), 1000)

@@ -2,8 +2,9 @@
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import { WIDGETS } from '../widgets'
-import { settings, LAYOUTS } from '../stores/settings'
+import { settings, LAYOUTS, THEMES, ACCENTS, TOKEN_PILL } from '../stores/settings'
 import { media } from '../stores/media'
+import { desktop } from '../lib/desktop'
 import { requestNotifications } from '../stores/inbox'
 import { reset as resetTimer, isActive } from '../stores/timer'
 import { allTimeZones } from '../lib/time'
@@ -42,6 +43,8 @@ function setMinutes(key, value) {
   }
 }
 
+const hasSideBar = !!desktop?.sideBar
+
 async function allowNotifications() {
   notif.value = await requestNotifications()
 }
@@ -65,6 +68,75 @@ function eraseEverything() {
 
 <template>
   <div class="settings scroll">
+    <section>
+      <h3>Theme</h3>
+      <div class="layout-choices" role="radiogroup" aria-label="Theme">
+        <label v-for="t in THEMES" :key="t.id" class="layout-choice" :class="{ on: settings.theme === t.id }">
+          <input v-model="settings.theme" type="radio" name="theme" :value="t.id" class="sr-only" />
+          <span class="swatch" :class="'swatch-' + t.id" aria-hidden="true" />
+          <strong>{{ t.title }}</strong>
+          <span class="muted tiny">{{ t.hint }}</span>
+        </label>
+      </div>
+      <div class="row gap" role="radiogroup" aria-label="Accent colour">
+        <span class="small">Accent</span>
+        <label v-for="a in ACCENTS" :key="a.id" class="accent-dot" :class="{ on: settings.accent === a.id }" :style="{ background: a.color }" :title="a.title">
+          <input v-model="settings.accent" type="radio" name="accent" :value="a.id" class="sr-only" />
+          <span class="sr-only">{{ a.title }}</span>
+        </label>
+      </div>
+      <label v-if="settings.theme === 'glass'" class="row gap small">
+        <span>See-through</span>
+        <input
+          class="range"
+          type="range"
+          min="35"
+          max="92"
+          :value="127 - settings.glassTint"
+          :style="{ '--fill': (100 * (92 - settings.glassTint)) / 57 + '%' }"
+          @input="settings.glassTint = 127 - Number($event.target.value)"
+        />
+      </label>
+    </section>
+
+    <section>
+      <h3>Hiding</h3>
+      <label class="check"><input v-model="settings.autoHide" type="checkbox" /> Hide automatically; point at the top edge to bring it back</label>
+      <p class="muted tiny">Or hide it yourself with the arrow button or <b>Ctrl + Alt + H</b>, then click the thin bar to bring it back.</p>
+    </section>
+
+    <section>
+      <h3>AI tokens</h3>
+      <label class="row gap-sm small">
+        <span>Show today's tokens in the pill</span>
+        <select v-model="settings.tokenPill" class="input pick">
+          <option v-for="o in TOKEN_PILL" :key="o.id" :value="o.id">{{ o.title }}</option>
+        </select>
+      </label>
+      <template v-if="hasSideBar">
+        <label class="check"><input v-model="settings.sideDock" type="checkbox" /> AI side bar on the right of the screen</label>
+        <label v-if="settings.sideDock" class="check">
+          <input v-model="settings.sideHidden" type="checkbox" /> Tuck the side bar into the edge (Ctrl + Alt + A)
+        </label>
+        <div class="row gap-sm small">
+          <label for="s-budget">Daily budget</label>
+          <input
+            id="s-budget"
+            class="input narrow"
+            inputmode="decimal"
+            :value="settings.aiBudget || ''"
+            placeholder="auto"
+            @change="settings.aiBudget = Math.max(0, parseFloat($event.target.value) || 0)"
+          />
+          <span class="muted">million tokens</span>
+        </div>
+        <p class="muted tiny">
+          The side bar's percentages are today's tokens against this budget. Left empty, they compare today with your
+          busiest day this week. Neither is your plan's limit.
+        </p>
+      </template>
+    </section>
+
     <section>
       <h3>Expanded view</h3>
       <div class="layout-choices" role="radiogroup" aria-label="Expanded view">

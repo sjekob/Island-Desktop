@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import Icon from './Icon.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import { WIDGETS } from '../widgets'
-import { settings, LAYOUTS } from '../stores/settings'
+import { settings, LAYOUTS, accentColor } from '../stores/settings'
+import { totals, aiBusy, formatTokens } from '../stores/ai'
 import { inbox } from '../stores/inbox'
 import { timer, isActive } from '../stores/timer'
 import { currentSource } from '../stores/media'
@@ -20,6 +21,7 @@ const emit = defineEmits(['popout', 'popin'])
 const root = ref(null)
 const body = ref(null)
 const state = ref('collapsed') // collapsed | peek | expanded
+const tucked = ref(false) // auto-hide has slid the pill away
 const peek = ref(null)
 const banner = ref(null)
 const showSettings = ref(false)
@@ -33,7 +35,11 @@ const enabled = computed(() =>
   settings.order.filter((id) => !settings.disabled.includes(id)).map((id) => WIDGETS[id]).filter(Boolean),
 )
 const currentDef = computed(() => enabled.value.find((w) => w.id === current.value) ?? enabled.value[0])
-const view = computed(() => (props.pip ? 'expanded' : state.value))
+const view = computed(() => {
+  if (props.pip) return 'expanded'
+  if (state.value === 'collapsed' && (settings.hidden || tucked.value)) return 'hidden'
+  return state.value
+})
 const layoutDef = computed(() => LAYOUTS.find((l) => l.id === layout.value))
 
 watch(current, (id) => save('island.lastWidget', id))
@@ -42,7 +48,17 @@ watch(currentDef, (def) => {
 })
 
 // ---- The pill's content ----
+const tokenChip = computed(() => {
+  if (settings.tokenPill === 'off' || settings.disabled.includes('ai') || !totals.value.today.total) return ''
+  return settings.tokenPill === 'always' || aiBusy.value ? formatTokens(totals.value.today.total) : ''
+})
+
 const pill = computed(() => {
+  const base = pillContent.value
+  return tokenChip.value ? { ...base, tokens: tokenChip.value, width: base.width + 70 } : base
+})
+
+const pillContent = computed(() => {
   const date = new Date(now.value)
   if (isActive()) {
     return {
@@ -77,22 +93,75 @@ const pill = computed(() => {
 })
 
 const size = computed(() => {
-  if (view.value === 'expanded') return { w: 520, h: 380 }
-  if (view.value === 'peek') return { w: 380, h: 76 }
-  return { w: pill.value.width, h: 38 }
+  if (view.value === 'expanded') return { w: 560, h: 450, r: 30 }
+  if (view.value === 'peek') return { w: 390, h: 76, r: 30 }
+  if (view.value === 'hidden') return { w: 132, h: 8, r: 4 }
+  return { w: pill.value.width, h: 38, r: 19 }
 })
 
-// The Windows host cuts its window to this size, so tell it whenever the island grows or shrinks.
-watch(size, ({ w, h }) => desktop?.setSize?.(w, h), { immediate: true })
+// The Windows host cuts its window to this shape, so tell it whenever the island grows or shrinks.
+watch(
+  size,
+  ({ w, h, r }) => {
+    const hidden = view.value === 'hidden'
+    document.documentElement.classList.toggle('tucked', hidden) // sit flush against the top edge
+    desktop?.setSize?.(w, h, r, hidden ? 0 : 6)
+  },
+  { immediate: true },
+)
 
 const boxStyle = computed(() => {
   if (props.pip) return {}
-  const { w, h } = size.value
+  const { w, h, r } = size.value
   return {
     width: `min(${w}px, calc(100vw - 16px))`,
     height: `${h}px`,
-    borderRadius: `${Math.min(h / 2, 28)}px`,
+    borderRadius: `${r}px`,
   }
+})
+
+const themeStyle = computed(() => ({ '--accent': accentColor(), '--tint': settings.glassTint / 100 }))
+
+// ---- Hiding ----
+let tuckTimer = null
+
+function scheduleTuck(delay = 4000) {
+  clearTimeout(tuckTimer)
+  if (!settings.autoHide) return
+  tuckTimer = setTimeout(() => {
+    if (!hovering && state.value === 'collapsed') tucked.value = true
+  }, delay)
+}
+
+function hide() {
+  collapse()
+  settings.hidden = true
+}
+
+function reveal() {
+  settings.hidden = false
+  tucked.value = false
+  scheduleTuck()
+}
+
+function toggleHidden() {
+  if (view.value === 'hidden') reveal()
+  else hide()
+}
+
+watch(
+  () => settings.autoHide,
+  (on) => {
+    if (on) return scheduleTuck()
+    clearTimeout(tuckTimer)
+    tucked.value = false
+  },
+)
+watch(state, (s) => {
+  if (s !== 'collapsed') {
+    clearTimeout(tuckTimer)
+    tucked.value = false
+  } else scheduleTuck()
 })
 
 // ---- State changes ----
@@ -120,6 +189,22 @@ function cycleLayout() {
   const i = LAYOUTS.findIndex((l) => l.id === layout.value)
   settings.layout = LAYOUTS[(i + 1) % LAYOUTS.length].id
   showSettings.value = false
+}
+
+// Buttons on the AI side bar, its tray item and its shortcut.
+function onSide(action) {
+  if (action === 'open') expand('ai')
+  if (action === 'settings') {
+    expand()
+    showSettings.value = true
+  }
+  if (action === 'hide') settings.sideHidden = true
+  if (action === 'show') settings.sideHidden = false
+  if (action === 'toggle') settings.sideDock = !settings.sideDock
+  if (action === 'toggle-hidden') {
+    settings.sideHidden = settings.sideDock && !settings.sideHidden
+    settings.sideDock = true
+  }
 }
 
 // ---- Scroll & carousel layouts ----
@@ -168,7 +253,7 @@ function step(dir) {
 let wheelLock = 0
 function onWheel(e) {
   if (layout.value !== 'carousel' || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
-  const inner = e.target.closest?.('.scroll, textarea')
+  const inner = e.target.closest?.('.scroll, textarea, [contenteditable]')
   if (inner && inner.scrollHeight > inner.clientHeight + 1) return
   e.preventDefault()
   const t = Date.now()
@@ -178,7 +263,7 @@ function onWheel(e) {
 }
 
 function onPanelKey(e) {
-  if (layout.value !== 'carousel' || e.target.closest?.('input, textarea')) return
+  if (layout.value !== 'carousel' || e.target.closest?.('input, textarea, select, [contenteditable]')) return
   if (e.key === 'ArrowRight') step(1)
   if (e.key === 'ArrowLeft') step(-1)
 }
@@ -198,6 +283,8 @@ watch(
       peekTimer = setTimeout(() => (banner.value = null), p.seconds * 1000)
       return
     }
+    // A hidden island stays hidden, except for things you asked to be told about (the timer).
+    if (settings.hidden && p.seconds < 8) return
     peek.value = p
     state.value = 'peek'
     peekTimer = setTimeout(() => {
@@ -213,6 +300,12 @@ let hoverTimer = null
 function onEnter() {
   hovering = true
   desktop?.setMouseOver(true) // the island catches clicks only while the pointer is on it
+  clearTimeout(tuckTimer)
+  if (view.value === 'hidden') {
+    // Auto-hidden slides back when you point at it; an island you hid yourself waits for a click.
+    if (!settings.hidden) tucked.value = false
+    return
+  }
   if (settings.hoverExpand && state.value === 'collapsed') hoverTimer = setTimeout(() => expand(), 300)
 }
 
@@ -221,6 +314,7 @@ function onLeave() {
   desktop?.setMouseOver(false)
   clearTimeout(hoverTimer)
   if (state.value === 'peek') peekTimer = setTimeout(() => (state.value = 'collapsed'), 1500)
+  if (state.value === 'collapsed') scheduleTuck(1800)
 }
 
 function onPointerDown(e) {
@@ -229,6 +323,10 @@ function onPointerDown(e) {
 
 function onKey(e) {
   if (e.key === 'Escape' && state.value === 'expanded' && !props.pip) collapse()
+  if (e.ctrlKey && e.altKey && e.code === 'KeyH' && !props.pip) {
+    e.preventDefault()
+    return toggleHidden()
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     state.value === 'expanded' ? collapse() : expand()
@@ -244,7 +342,10 @@ onMounted(() => {
       if (state.value === 'expanded') collapse()
     })
     desktop.onToggle(() => (state.value === 'expanded' ? collapse() : expand()))
+    desktop.onHide?.(toggleHidden)
+    desktop.onSide?.(onSide)
   }
+  scheduleTuck()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown)
@@ -252,6 +353,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   clearTimeout(peekTimer)
   clearTimeout(hoverTimer)
+  clearTimeout(tuckTimer)
 })
 
 defineExpose({ expand, collapse })
@@ -261,15 +363,25 @@ defineExpose({ expand, collapse })
   <section
     ref="root"
     class="island"
-    :class="[view, { pip }]"
-    :style="boxStyle"
+    :class="[view, 'theme-' + settings.theme, { pip }]"
+    :style="[boxStyle, themeStyle]"
     aria-label="Island"
     @mouseenter="onEnter"
     @mouseleave="onLeave"
   >
+    <!-- Hidden: a slim handle at the top of the screen -->
+    <button
+      v-if="view === 'hidden'"
+      class="handle fade-in"
+      type="button"
+      title="Show island (Ctrl+Alt+H)"
+      aria-label="Show island"
+      @click="reveal"
+    />
+
     <!-- Collapsed pill -->
     <button
-      v-if="view === 'collapsed'"
+      v-else-if="view === 'collapsed'"
       class="pill fade-in"
       type="button"
       :aria-label="`Open island. ${pill.text}, ${pill.right}`"
@@ -280,6 +392,9 @@ defineExpose({ expand, collapse })
       <span class="pill-text">{{ pill.text }}</span>
       <span v-if="pill.bars" class="eq" aria-hidden="true"><i /><i /><i /></span>
       <span class="pill-right" :class="{ bright: pill.bright, 'with-bars': pill.bars }">{{ pill.right }}</span>
+      <span v-if="pill.tokens" class="pill-tokens" :class="{ busy: aiBusy }" title="AI tokens used today">
+        <Icon name="spark" :size="11" />{{ pill.tokens }}
+      </span>
     </button>
 
     <!-- Peek -->
@@ -295,24 +410,10 @@ defineExpose({ expand, collapse })
     <!-- Expanded panel -->
     <div v-else class="panel fade-in" :class="'layout-' + layout" @keydown="onPanelKey">
       <header class="panel-head">
+        <span class="panel-badge" aria-hidden="true">
+          <Icon :name="showSettings ? 'settings' : currentDef?.icon ?? 'clock'" :size="15" />
+        </span>
         <h2 class="panel-title">{{ showSettings ? 'Settings' : currentDef?.title }}</h2>
-        <nav class="tabs" aria-label="Widgets">
-          <button
-            v-for="w in enabled"
-            :key="w.id"
-            type="button"
-            class="icon-btn"
-            :class="{ active: !showSettings && w.id === currentDef?.id }"
-            :title="w.title"
-            :aria-label="w.title"
-            :aria-current="!showSettings && w.id === currentDef?.id ? 'true' : undefined"
-            @click="select(w.id)"
-          >
-            <Icon :name="w.icon" />
-            <span v-if="w.id === 'inbox' && inbox.unread" class="dot" aria-hidden="true" />
-            <span v-if="w.id === 'music' && currentSource?.playing" class="dot" aria-hidden="true" />
-          </button>
-        </nav>
         <div class="head-actions">
           <button
             type="button"
@@ -342,6 +443,9 @@ defineExpose({ expand, collapse })
             @click="showSettings = !showSettings"
           >
             <Icon name="settings" />
+          </button>
+          <button v-if="!pip" type="button" class="icon-btn" title="Hide island (Ctrl+Alt+H)" aria-label="Hide island" @click="hide">
+            <Icon name="hide" />
           </button>
           <button v-if="!pip" type="button" class="icon-btn" title="Close (Esc)" aria-label="Close" @click="collapse">
             <Icon name="x" />
@@ -388,20 +492,26 @@ defineExpose({ expand, collapse })
           </section>
           <p v-if="layout === 'scroll'" class="feed-end muted tiny">That's everything.</p>
         </div>
-        <div v-if="layout === 'carousel'" class="dots" role="tablist" aria-label="Widgets">
-          <button
-            v-for="w in enabled"
-            :key="w.id"
-            type="button"
-            role="tab"
-            class="dot-btn"
-            :class="{ on: w.id === currentDef?.id }"
-            :aria-selected="w.id === currentDef?.id"
-            :aria-label="w.title"
-            @click="select(w.id)"
-          />
-        </div>
       </template>
+
+      <nav v-if="enabled.length" class="dock" aria-label="Widgets">
+        <button
+          v-for="w in enabled"
+          :key="w.id"
+          type="button"
+          class="dock-btn"
+          :class="{ active: !showSettings && w.id === currentDef?.id }"
+          :title="w.title"
+          :aria-label="w.title"
+          :aria-current="!showSettings && w.id === currentDef?.id ? 'true' : undefined"
+          @click="select(w.id)"
+        >
+          <Icon :name="w.icon" :size="17" />
+          <span v-if="w.id === 'inbox' && inbox.unread" class="dot" aria-hidden="true" />
+          <span v-if="w.id === 'music' && currentSource?.playing" class="dot" aria-hidden="true" />
+          <span v-if="w.id === 'ai' && aiBusy" class="dot" aria-hidden="true" />
+        </button>
+      </nav>
     </div>
   </section>
 </template>

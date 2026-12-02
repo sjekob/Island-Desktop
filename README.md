@@ -6,10 +6,17 @@ A personal Dynamic Island–style hub that runs in the browser. It's free to hos
 - **Clock:** local time plus world clocks.
 - **Now Playing:** picks up whatever is playing in YouTube, YouTube Music, Spotify (web player) or SoundCloud tabs, with no clicks needed. It shows artwork and progress, has play/pause, previous, next and seek, and a button to jump to that tab. If several tabs are playing, it follows the newest one, or you can pick one. Needs the free extension below.
 - **Focus Timer:** focus and break cycles, presets or a custom length, a chime, and alerts even when you're in another tab. It keeps running if you reload the page.
-- **Notes:** a scratchpad that saves itself.
+- **Volume Mixer:** in the Windows app, the speakers ("Home") and every app that plays sound, such as Google Chrome. On the website, YouTube, YouTube Music and SoundCloud volume through the extension.
+- **AI Tokens** (Windows app): tokens used today, in the last 5 hours and over 7 days, read from the logs Claude Code, Codex CLI and Gemini CLI keep on your PC. Today's count can also show in the pill.
+- **AI side bar** (Windows app): a black tab on the right edge of the screen with a ring and percentage for each AI tool. The percentage is today's tokens against a daily budget you set, or against your busiest day this week; it isn't your plan's limit. Click a ring for details. Hide it with its arrow button or **Ctrl+Alt+A**, or turn it off in Settings or the tray menu.
+- **Notes:** several notes with a formatting toolbar: heading, bold, italic, underline, strikethrough, highlight, bulleted, numbered and check lists, undo and redo. They save themselves.
 - **Clipboard:** history with search and pins. Click an item to copy it again.
 - **Inbox:** alerts from the timer, battery and network.
 - **Device:** battery, network, hardware, and how long the page has been open.
+
+## Look and hiding
+- **Themes** (Settings → Theme): Midnight, Graphite and Glass, plus six accent colours. In the Windows app Glass really is see-through; it isn't blurred there, so use the **See-through** slider if the text gets hard to read.
+- **Hide:** the arrow button or **Ctrl+Alt+H** shrinks the island to a thin bar at the top; click it to bring it back. **Hide automatically** slides it away until you point at the top edge.
 
 ## Expanded view: three layouts
 Choose one in **Settings → Expanded view**, or with the layout button in the island's header:
@@ -24,7 +31,7 @@ A website isn't allowed to see your other tabs, so a tiny extension in `extensio
 2. Click **Load unpacked** and choose the `extension` folder.
 3. Reload the Island page.
 
-The extension only runs on YouTube, YouTube Music, open.spotify.com and soundcloud.com. It only sends the title, artist, artwork, play state and position, and only to Island pages on `localhost` / `127.0.0.1`.
+The extension only runs on YouTube, YouTube Music, open.spotify.com and soundcloud.com. It only sends the title, artist, artwork, play state, position and volume, and only to Island pages on `localhost` / `127.0.0.1`. If you had it installed before volume control was added, click its reload icon in `chrome://extensions`.
 
 **After deploying to Vercel:** add your exact address (for example `https://your-island.vercel.app/*`) to `host_permissions` and to the `island-bridge.js` entry under `content_scripts` in `extension/manifest.json`. Then click the reload icon on the extension. Don't use a wildcard like `*.vercel.app`, because that would share your now-playing info with every Vercel site.
 
@@ -35,6 +42,8 @@ The see-through overlay at the top of your screen lives in `desktop/host/island-
 
 - It shows the same island page, from `dist/`. After changing the page, run `npm run build` and choose **Reload island** in the tray.
 - Music comes from any app through Windows (`desktop/media-watch.ps1`), and the clipboard history records everything you copy.
+- Shortcuts: **Ctrl+Alt+Space** opens the island (**Ctrl+Alt+I** if another app already uses that), **Ctrl+Alt+H** hides it.
+- The volume mixer (`desktop/audio.ps1`) and token counter (`desktop/ai-watch.ps1`) are part of the host. The token counter reads only counts, model names and times, and sends nothing anywhere.
 - Tray menu: Open, Hide, Start with Windows, Add desktop shortcut, Reload, Quit.
 - To recreate the shortcuts, run `desktop\make-shortcuts.ps1`; add `-Startup` to also start Island when you sign in.
 - If something goes wrong, the log is at `%LOCALAPPDATA%\Island\host.log`.
@@ -45,7 +54,7 @@ The see-through overlay at the top of your screen lives in `desktop/host/island-
 - **Install as an app:** appears at the bottom of the page in Chrome / Edge. Island then gets its own window and icon, and opens offline.
 
 ## Shortcuts
-**Ctrl+K** opens and closes the island, and **Esc** closes it.
+**Ctrl+K** opens and closes the island, **Esc** closes it, and **Ctrl+Alt+H** hides it.
 
 ## Your data
 Everything is saved in your browser's localStorage, so nothing is sent anywhere. Each browser or device keeps its own copy.
@@ -77,6 +86,7 @@ Push this folder to a GitHub repository. In vercel.com, choose **Add New → Pro
 ## What a browser can't do
 Websites can't read other apps, so these parts of the Windows version aren't possible here:
 - Music from desktop apps (browser tabs work through the extension)
-- The per-app volume mixer
+- The speaker and per-app volume mixer
+- AI token counts
 - Windows notifications
 - Hiding over full-screen games
