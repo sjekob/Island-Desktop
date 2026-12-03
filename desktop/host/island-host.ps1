@@ -278,6 +278,11 @@ function Receive-FromPage([string]$json) {
             if (-not [bool]$msg.data) { [IO.File]::WriteAllText($off, '') }
             elseif (Test-Path -LiteralPath $off) { Remove-Item -LiteralPath $off -Force }
         }
+        'ai-refresh' {
+            if ($script:ai.process -and -not $script:ai.process.HasExited) {
+                try { $script:ai.process.StandardInput.WriteLine('refresh'); $script:ai.process.StandardInput.Flush() } catch { }
+            }
+        }
         'ai-watch' {
             $script:ai.wanted = [bool]$msg.data
             if (-not $script:ai.wanted) { Stop-Watcher $script:ai; $script:ai.last = $null }

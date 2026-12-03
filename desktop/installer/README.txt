@@ -17,8 +17,8 @@ USING IT
 - Click the island to open it; click anywhere else or press Esc to close it.
 - Tray icon (bottom-right, near the clock): left-click opens Island,
   right-click for Hide, Start with Windows, Reload and Quit.
-- Settings (gear icon inside the island): widgets, layout (Tabs / Scroll / Carousel),
-  world clocks, timer length and more.
+- Settings (gear icon inside the island): Look (theme, your own island colour,
+  layout), General, Widgets (order, world clocks, timer) and AI tokens.
 - AI tokens: if you use Claude Code, Antigravity, Codex CLI or Gemini CLI, Island counts your
   tokens and shows them in a small bar at the edge of the screen (drag it where
   you like). The Claude ring shows your 5-hour or weekly limit; choose which in

@@ -1047,22 +1047,122 @@ select.input {
 }
 
 .settings {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
+}
+
+.settings-tabs {
+  flex: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+}
+
+.settings-tab.on {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   padding-right: 4px;
+}
+
+.settings-page > section {
+  flex: none;
 }
 
 .settings section {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .settings h3 {
   margin: 0;
-  font-size: 13px;
+  padding-left: 2px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.group .input {
+  background: var(--surface-2);
+}
+
+.group .link,
+.group .btn {
+  justify-self: start;
+}
+
+.field .btn {
+  justify-self: end;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  font-size: 13px;
+}
+
+.range.short {
+  width: 55%;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.ai-live-note {
+  gap: 8px;
+}
+
+.ai-live-note .chip {
+  flex: none;
 }
 
 .setting-list {
@@ -1072,6 +1172,11 @@ select.input {
   display: grid;
   gap: 2px;
   font-size: 13px;
+}
+
+.setting-list.group {
+  gap: 4px;
+  padding: 8px 12px;
 }
 
 /* ---------- Pill & peek artwork ---------- */
@@ -1618,6 +1723,136 @@ html.glass:not(.desktop) .page {
 
 .input.pick {
   width: auto;
+}
+
+/* ---------- Your own island colour ---------- */
+
+.picker,
+.picker-custom {
+  display: grid;
+  gap: 8px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.swatch-dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+  cursor: pointer;
+}
+
+/* "Theme colour": a struck-through circle. */
+.swatch-dot.none {
+  background: linear-gradient(135deg, #101015 46%, #ff4d5e 46% 54%, #101015 54%);
+}
+
+.swatch-dot.on {
+  box-shadow:
+    0 0 0 2px var(--island),
+    0 0 0 4px var(--text);
+}
+
+.swatch-dot.preview {
+  cursor: default;
+}
+
+.picker-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.range.band::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--band);
+}
+
+.range.band::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--band);
+}
+
+.range.band::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -3px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.input.hex {
+  width: 96px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.island.tinted {
+  --island: var(--island-color);
+  --muted: rgba(255, 255, 255, 0.72);
+  background:
+    radial-gradient(110% 160px at 50% -45px, color-mix(in srgb, var(--accent) 16%, transparent), transparent 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--island-color) 92%, white), var(--island-color) 55%);
+}
+
+.island.tinted.theme-glass {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.08)),
+    radial-gradient(110% 170px at 50% -50px, color-mix(in srgb, var(--accent) 22%, transparent), transparent 100%),
+    color-mix(in srgb, var(--island-color) calc(var(--tint) * 100%), transparent);
+}
+
+/* A light colour needs dark writing. */
+.island.tinted.ink-dark,
+.side.tinted.ink-dark {
+  --text: #141418;
+  --muted: rgba(20, 20, 24, 0.76);
+  --surface: rgba(0, 0, 0, 0.055);
+  --surface-2: rgba(0, 0, 0, 0.1);
+  --line: rgba(0, 0, 0, 0.2);
+  --edge: rgba(0, 0, 0, 0.1);
+  --on-accent: #fff;
+  --warn: #7d4200;
+  --over: #a80d23;
+  color-scheme: light;
+  text-shadow: none;
+}
+
+.island.tinted.ink-dark {
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.ink-dark .input option {
+  background: #fff;
+  color: #141418;
+}
+
+.ink-dark .input::placeholder,
+.ink-dark .textarea::placeholder {
+  color: rgba(20, 20, 24, 0.55);
+}
+
+.ink-dark .range::-webkit-slider-thumb {
+  background: var(--text);
+}
+
+.ink-dark .chip-dot.on {
+  background: var(--text);
+}
+
+.ink-dark :focus-visible {
+  outline-color: var(--text);
 }
 
 /* ---------- Hidden handle ---------- */
@@ -2178,6 +2413,28 @@ html.side-view body {
   --glow: 28%;
   --rim: rgba(255, 255, 255, 0.28);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.side.tinted {
+  --top: color-mix(in srgb, var(--island-color) 92%, white);
+  --bottom: var(--island-color);
+}
+
+.side.tinted.theme-glass {
+  --top: color-mix(in srgb, var(--island-color) calc(var(--tint) * 100%), transparent);
+  --bottom: color-mix(in srgb, var(--island-color) calc(var(--tint) * 100%), transparent);
+}
+
+.side.ink-dark {
+  --rim: rgba(0, 0, 0, 0.16);
+}
+
+.side.ink-dark .side-ring .track {
+  stroke: rgba(0, 0, 0, 0.14);
+}
+
+.side.ink-dark .side-buttons {
+  border-top-color: rgba(0, 0, 0, 0.14);
 }
 
 .side-bar {

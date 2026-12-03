@@ -41,6 +41,8 @@
     aiWatch: (on) => send('ai-watch', !!on),
     // Off: the host drops its saved totals and the tray item for the side bar.
     aiLive: (on) => send('ai-live', !!on),
+    // Someone is looking at the numbers: read the limits again now.
+    aiRefresh: () => send('ai-refresh'),
     aiFeature: (on) => send('ai-feature', !!on),
     // Step aside while a game or video fills the screen.
     fullscreenHide: (on) => send('fullscreen-hide', !!on),

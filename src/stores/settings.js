@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue'
 import { load, save } from '../lib/storage'
+import { isHex, isLight, mix } from '../lib/color'
 
 const KEY = 'island.settings.v1'
 
@@ -37,6 +38,7 @@ const defaults = () => ({
   layout: 'tabs',
   theme: 'midnight',
   accent: 'iris',
+  islandColor: '', // your own island colour as #rrggbb; '' keeps the theme's
   glassTint: 80,
   hidden: false,
   autoHide: false,
@@ -82,6 +84,7 @@ function loadSettings() {
   if (!LAYOUTS.some((l) => l.id === s.layout)) s.layout = 'tabs'
   if (!THEMES.some((t) => t.id === s.theme)) s.theme = 'midnight'
   if (!ACCENTS.some((a) => a.id === s.accent)) s.accent = 'iris'
+  if (!isHex(s.islandColor)) s.islandColor = ''
   if (!TOKEN_PILL.some((t) => t.id === s.tokenPill)) s.tokenPill = 'active'
   s.aiBudget = Math.min(100000, Math.max(0, Number(s.aiBudget) || 0))
   if (s.sideLimit !== 'week') s.sideLimit = 'five'
@@ -102,6 +105,24 @@ export const isSideView = typeof location !== 'undefined' && new URLSearchParams
 export const settings = reactive(loadSettings())
 
 export const accentColor = () => ACCENTS.find((a) => a.id === settings.accent)?.color ?? ACCENTS[0].color
+
+/** Classes and CSS variables that paint the island and the side bar in the chosen colours. */
+export function themePaint() {
+  const color = settings.islandColor
+  const light = !!color && isLight(color)
+  return {
+    classes: ['theme-' + settings.theme, { tinted: !!color, 'ink-dark': light }],
+    style: {
+      // The accent colours are pale, so they are deepened on a light island.
+      '--accent': light ? mix(accentColor(), '#000000', 0.5) : accentColor(),
+      '--tint': settings.glassTint / 100,
+      ...(color ? { '--island-color': color } : {}),
+    },
+  }
+}
+
+/** Which page of the settings is open. */
+export const settingsView = reactive({ tab: 'look' })
 
 // The island window owns the settings. The side bar only follows along, so the two can't overwrite each other.
 if (isSideView) window.addEventListener('storage', (e) => e.key === KEY && Object.assign(settings, loadSettings()))

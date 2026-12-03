@@ -15,6 +15,8 @@ export const ai = reactive({
   /** True while older logs are still being read. */
   scanning: false,
   sources: [],
+  /** The live plan limit check: { state: 'ok' | 'checking' | 'off' | 'failed' | 'missing' | 'blocked', at }. */
+  live: null,
   /** Which tool the AI tab is showing: a source id, or 'all'. */
   pick: 'all',
 })
@@ -106,7 +108,8 @@ const limitLine = (l, lastAt) => `${l.label}: ${isBehind(l, lastAt) ? 'at least 
  */
 export function usageOf(source) {
   const today = Number(source?.today?.total) || 0
-  const tokens = `${formatTokens(today)} tokens today`
+  const off = source?.id === 'claude' && !settings.aiLive ? '\nLive limits are off, so this can be old. Turn them on in Settings.' : ''
+  const tokens = `${formatTokens(today)} tokens today${off}`
   const open = (source?.limits ?? []).filter(isOpen)
   if (open.length) {
     const choice = LIMIT_CHOICES.find((c) => c.id === settings.sideLimit) ?? LIMIT_CHOICES[0]
@@ -156,12 +159,16 @@ function checkBudget() {
   })
 }
 
+/** Ask for fresh plan limits, for when someone is looking at them. */
+export const refreshLimits = () => desktop?.aiRefresh?.()
+
 export function startAiWatch() {
   if (!ai.available) return
   desktop.onAi((data) => {
     if (!settings.aiOn || !data || !Array.isArray(data.sources)) return
     ai.sources = data.sources
     ai.scanning = !!data.scanning
+    ai.live = data.live ?? null
     ai.ready = true
   })
   if (isSideView) return // the island window decides when to read; the side bar just listens

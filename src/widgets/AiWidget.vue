@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
-import { ai, usedSources, combine, formatTokens, formatCost, isBusy, isOpen, budgetPercent } from '../stores/ai'
+import { ai, usedSources, combine, formatTokens, formatCost, isBusy, isOpen, budgetPercent, refreshLimits } from '../stores/ai'
 import { settings, LIMIT_CHOICES } from '../stores/settings'
 import { desktop } from '../lib/desktop'
 import { useNow, formatDate, formatTime } from '../lib/time'
@@ -85,6 +85,21 @@ const meters = computed(() => {
 
 const canPickRing = computed(() => !!desktop?.sideShape && settings.sideDock && shown.value.limits.some(isOpen))
 
+// ---- Where the Claude limits come from ----
+onMounted(refreshLimits)
+
+const liveNote = computed(() => {
+  const claude = (picked.value === 'all' || picked.value === 'claude') && usedSources.value.some((s) => s.id === 'claude')
+  if (!claude || !desktop?.aiRefresh) return null
+  if (!settings.aiLive) return { warn: true, text: "Live limits are off, so Claude's figures can be old or missing.", action: 'on' }
+  const state = ai.live?.state
+  if (state === 'ok') return { text: `Live from Claude Code, checked ${when(ai.live.at)}`, action: 'check' }
+  if (state === 'failed') return { warn: true, text: "Claude Code didn't answer. Showing its last saved figures.", action: 'check' }
+  if (state === 'missing') return { warn: true, text: "Claude Code's program wasn't found. Showing its last saved figures." }
+  if (state === 'blocked') return { warn: true, text: 'Live check stopped: this Claude Code version would spend tokens on it.' }
+  return { text: 'Checking the live limits…' }
+})
+
 // ---- Projects ----
 const allProjects = ref(false)
 const projects = computed(() => shown.value.projects)
@@ -132,13 +147,18 @@ const busiest = computed(() => Math.max(1, ...projects.value.map((p) => p.week))
         </div>
       </div>
 
-      <div v-if="meters.length" class="card ai-meters">
+      <div v-if="meters.length || liveNote" class="card ai-meters">
         <div v-for="m in meters" :key="m.key" class="ai-meter" :class="m.level">
           <span class="row between tiny">
             <span>{{ m.label }}</span>
             <span><b>{{ m.atLeast ? '≥ ' : '' }}{{ m.percent }}%</b> <span class="muted">{{ m.note }}</span></span>
           </span>
           <span class="ai-track"><span :style="{ width: Math.min(100, m.percent) + '%' }" /></span>
+        </div>
+        <div v-if="liveNote" class="row between tiny ai-live-note">
+          <span :class="liveNote.warn ? 'warn' : 'muted'">{{ liveNote.text }}</span>
+          <button v-if="liveNote.action === 'on'" type="button" class="chip" @click="settings.aiLive = true">Turn on</button>
+          <button v-else-if="liveNote.action === 'check'" type="button" class="chip" @click="refreshLimits">Check now</button>
         </div>
         <div v-if="canPickRing" class="chips tiny" role="group" aria-label="Side bar ring shows">
           <span class="muted">Side ring shows</span>

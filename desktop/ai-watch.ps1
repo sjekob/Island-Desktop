@@ -315,6 +315,7 @@ function Update-Records([switch]$Progress) {
     foreach ($item in ($work | Sort-Object { $_.file.LastWriteTime } -Descending)) {
         try { Read-Log $item.provider $item.file } catch { }
         if ($Progress -and $clock.ElapsedMilliseconds -ge 1500) {
+            try { Step-LiveLimits } catch { }
             Write-Report $true
             $clock.Restart()
         }
@@ -402,8 +403,10 @@ function Get-ConfigLimits {
             $list = @(if ($cached -and $cached['utilization']) {
                     foreach ($slot in $LIMIT_SLOTS) {
                         $window = $cached['utilization'][$slot[0]]
-                        if (-not $window -or $null -eq $window['utilization'] -or -not $window['resets_at']) { continue }
-                        @{ label = $slot[1]; used = [double]$window['utilization']; resets = ConvertTo-LocalTime $window['resets_at']; seen = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$cached['fetchedAtMs']).LocalDateTime }
+                        if (-not $window -or $null -eq $window['utilization']) { continue }
+                        # 0% with no reset time is a 5-hour window that hasn't started yet.
+                        if (-not $window['resets_at'] -and [double]$window['utilization'] -gt 0) { continue }
+                        @{ label = $slot[1]; used = [double]$window['utilization']; resets = $(if ($window['resets_at']) { ConvertTo-LocalTime $window['resets_at'] } else { $null }); seen = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$cached['fetchedAtMs']).LocalDateTime }
                     }
                 })
             $script:configLimits = @{ stamp = $stamp; list = $list }
@@ -432,7 +435,7 @@ function Get-StatusLimits {
 # with your sign-in (Island never touches it) and makes no model call, so it costs no tokens. Safe mode keeps
 # plugins, hooks and MCP servers out of it. Switched off by the file claude-live.off.
 $LIVE_ARGUMENTS = '-p /usage --safe-mode --strict-mcp-config --no-chrome --no-session-persistence --max-budget-usd 0.01 --output-format json'
-$script:live = @{ process = $null; output = $null; errors = $null; started = [DateTime]::MinValue; program = $null; failures = 0; list = @() }
+$script:live = @{ process = $null; output = $null; errors = $null; started = [DateTime]::MinValue; program = $null; failures = 0; list = @(); problem = ''; at = [DateTime]::MinValue }
 
 function Find-Claude {
     $found = @(
@@ -488,33 +491,36 @@ function Step-LiveLimits {
     $live = $script:live
     if ($live.process) {
         if ($live.process.HasExited -and $live.output.IsCompleted) {
-            if (Read-LiveAnswer $live.output.Result) { $live.failures = 0; $script:changed = $true } else { $live.failures++ }
+            if (Read-LiveAnswer $live.output.Result) { $live.failures = 0; $live.problem = ''; $live.at = [DateTime]::Now }
+            else { $live.failures++; $live.problem = 'failed' }
             $live.process = $null
+            $script:changed = $true
         }
         elseif (([DateTime]::Now - $live.started).TotalSeconds -ge 60) {
             try { $live.process.Kill() } catch { }
-            $live.process = $null; $live.failures++
+            $live.process = $null; $live.failures++; $live.problem = 'failed'
+            $script:changed = $true
         }
         return
     }
     if (Test-Path -LiteralPath $liveOffFile) {
-        if ($live.list.Count) { $live.list = @(); $script:changed = $true }
-        $live.started = [DateTime]::MinValue
+        if ($live.list.Count -or $live.at -gt [DateTime]::MinValue) { $live.list = @(); $live.at = [DateTime]::MinValue; $script:changed = $true }
+        $live.started = [DateTime]::MinValue; $live.failures = 0; $live.problem = ''
         return
     }
     # Often while Claude is working, now and then otherwise, and right after a limit starts over.
     $now = [DateTime]::Now
     $busy = $script:claudeLast -gt $now.AddMinutes(-10)
-    $minutes = if ($live.failures -ge 3) { 60 } elseif ($busy) { 2 } else { 15 }
+    # After a failure (often just no network yet) try again soon, backing off to a quarter of an hour.
+    $minutes = if ($live.failures) { [Math]::Min(15, $live.failures) } elseif ($busy) { 2 } else { 5 }
     $reset = [bool]($live.list | Where-Object { $_.resets -and $_.resets -le $now -and $_.resets -gt $live.started })
     if (-not $reset -and ($now - $live.started).TotalMinutes -lt $minutes) { return }
     $live.started = $now
     try {
-        if (-not (Test-Path -LiteralPath $claudeConfig)) { return } # Claude Code has never been used here
-        $program = Find-Claude
-        if (-not $program) { return }
+        $program = if (Test-Path -LiteralPath $claudeConfig) { Find-Claude } # no config: Claude Code was never used here
+        if (-not $program) { Set-LiveProblem 'missing'; return }
         $live.program = '{0}|{1}' -f $program.FullName, $program.LastWriteTimeUtc.Ticks
-        if ((Test-Path -LiteralPath $liveBlockedFile) -and [IO.File]::ReadAllText($liveBlockedFile) -eq $live.program) { return }
+        if ((Test-Path -LiteralPath $liveBlockedFile) -and [IO.File]::ReadAllText($liveBlockedFile) -eq $live.program) { Set-LiveProblem 'blocked'; return }
         $folder = Join-Path $DataDir 'claude-usage'
         $null = [IO.Directory]::CreateDirectory($folder)
         $info = New-Object System.Diagnostics.ProcessStartInfo $program.FullName
@@ -531,7 +537,26 @@ function Step-LiveLimits {
         $live.output = $live.process.StandardOutput.ReadToEndAsync()
         $live.errors = $live.process.StandardError.ReadToEndAsync()
     }
-    catch { $live.process = $null; $live.failures++ }
+    catch { $live.process = $null; $live.failures++; Set-LiveProblem 'failed' }
+}
+
+function Set-LiveProblem([string]$problem) {
+    if ($script:live.problem -ne $problem) { $script:live.problem = $problem; $script:changed = $true }
+}
+
+# What to tell the page about the live check.
+function Get-LiveState {
+    $state = if (-not $DataDir -or (Test-Path -LiteralPath $liveOffFile)) { 'off' }
+    elseif ($script:live.problem) { $script:live.problem }
+    elseif ($script:live.at -gt [DateTime]::MinValue) { 'ok' }
+    else { 'checking' }
+    @{ state = $state; at = if ($script:live.at -gt [DateTime]::MinValue) { Get-Milliseconds $script:live.at } else { 0 } }
+}
+
+# Claude Code reports a reset at 06:59:59.8 for what it shows as 3pm.
+function Get-NearestMinute([DateTime]$time) {
+    $time = $time.AddSeconds(30)
+    $time.AddTicks(-($time.Ticks % [TimeSpan]::TicksPerMinute))
 }
 
 # Whichever source read each limit most recently.
@@ -546,13 +571,14 @@ function Get-ClaudeLimits {
 function Get-Limits([string]$id) {
     $list = if ($id -eq 'claude') { @(Get-ClaudeLimits) } else { @($limits.Values | Where-Object { $_.provider -eq $id }) }
     $now = [DateTime]::Now
-    # A limit whose window has since reset says nothing any more. No reset time means no window is running.
-    $list | Where-Object { -not $_.resets -or $_.resets -gt $now } | Sort-Object { $_.label } | ForEach-Object {
+    # A limit whose window has since reset says nothing any more. No reset time means no window is running,
+    # which stops being true once Claude has replied after the reading.
+    $list | Where-Object { if ($_.resets) { $_.resets -gt $now } else { $id -ne 'claude' -or $script:claudeLast -le $_.seen.AddMinutes(10) } } | Sort-Object { $_.label } | ForEach-Object {
         @{
             id       = if ($_.label -like '5-hour*') { 'five' } elseif ($_.label -like 'Week*' -or $_.label -like '7-day*') { 'week' } else { '' }
             label    = $_.label
             used     = [Math]::Round($_.used, 1)
-            resetsAt = if ($_.resets) { Get-Milliseconds $_.resets } else { 0 }
+            resetsAt = if ($_.resets) { Get-Milliseconds (Get-NearestMinute $_.resets) } else { 0 }
             seenAt   = Get-Milliseconds $_.seen
         }
     }
@@ -639,7 +665,7 @@ function Get-Report([bool]$scanning) {
                 context  = if ($context) { @{ tokens = $context.tokens; model = $context.model; at = Get-Milliseconds $context.time } } else { $null }
             })
     }
-    ConvertTo-Json -InputObject @{ scanning = $scanning; sources = @($list) } -Compress -Depth 6
+    ConvertTo-Json -InputObject @{ scanning = $scanning; sources = @($list); live = Get-LiveState } -Compress -Depth 6
 }
 
 function Write-Report([bool]$scanning) {
@@ -661,6 +687,8 @@ if ($Once) {
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
 $pending = $stdin.ReadLineAsync()
 $lastSent = [DateTime]::MinValue
+# The limits are asked for first, so they needn't wait for a long first read of the logs.
+try { Step-LiveLimits } catch { }
 # With saved totals the whole week shows at once; the logs then only add what is new.
 if (Restore-Cache) { Write-Report $false; try { Update-Records } catch { } }
 else { try { Update-Records -Progress } catch { } }
@@ -688,7 +716,11 @@ while ($true) {
     for ($i = 0; $i -lt 30; $i++) {
         if ($pending.IsCompleted) {
             if ($null -eq $pending.Result) { exit 0 } # Island closed
-            if ($pending.Result -eq 'refresh') { $lastSent = [DateTime]::MinValue }
+            if ($pending.Result -eq 'refresh') {
+                # You're looking at the numbers: check the limits again, unless that just happened.
+                $lastSent = [DateTime]::MinValue
+                if (-not $script:live.process -and ([DateTime]::Now - $script:live.started).TotalSeconds -ge 20) { $script:live.started = [DateTime]::MinValue }
+            }
             $pending = $stdin.ReadLineAsync()
             break
         }

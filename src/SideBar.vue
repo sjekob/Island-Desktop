@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import Icon from './components/Icon.vue'
 import { ai, isBusy, formatTokens, usageOf, usedSources } from './stores/ai'
-import { settings, accentColor } from './stores/settings'
+import { settings, themePaint } from './stores/settings'
 import { desktop } from './lib/desktop'
 
 // The AI side bar: one small ring per AI tool, sitting against the left or right edge of the screen.
@@ -97,13 +97,15 @@ function onMove(e) {
 function open(id) {
   if (!dragged) act('open:' + id)
 }
+
+const paint = computed(themePaint)
 </script>
 
 <template>
   <aside
     class="side"
-    :class="['theme-' + settings.theme, 'edge-' + edge]"
-    :style="{ '--accent': accentColor(), '--tint': settings.glassTint / 100 }"
+    :class="[paint.classes, 'edge-' + edge]"
+    :style="paint.style"
     aria-label="AI usage"
   >
     <button

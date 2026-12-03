@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import Icon from './Icon.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import { WIDGETS } from '../widgets'
-import { settings, LAYOUTS, accentColor } from '../stores/settings'
+import { settings, settingsView, LAYOUTS, themePaint } from '../stores/settings'
 import { ai, totals, aiBusy, formatTokens } from '../stores/ai'
 import { inbox } from '../stores/inbox'
 import { timer, isActive } from '../stores/timer'
@@ -123,7 +123,7 @@ const boxStyle = computed(() => {
   }
 })
 
-const themeStyle = computed(() => ({ '--accent': accentColor(), '--tint': settings.glassTint / 100 }))
+const paint = computed(themePaint)
 
 // ---- Hiding ----
 let tuckTimer = null
@@ -197,6 +197,7 @@ function cycleLayout() {
 // Buttons on the AI side bar, its tray item and its shortcut.
 function onSide(action) {
   if (action === 'settings') {
+    settingsView.tab = 'ai' // the button sits on the AI side bar
     expand()
     showSettings.value = true
   }
@@ -388,8 +389,8 @@ defineExpose({ expand, collapse })
   <section
     ref="root"
     class="island"
-    :class="[view, 'theme-' + settings.theme, { pip }]"
-    :style="[boxStyle, themeStyle]"
+    :class="[view, paint.classes, { pip }]"
+    :style="[boxStyle, paint.style]"
     aria-label="Island"
     @mouseenter="onEnter"
     @mouseleave="onLeave"
